@@ -84,6 +84,13 @@ Android and Linux, and turns on HTTPS addresses for the apps with
 is no Tailscale token to make; HTTPS certificates have to be switched on once
 in Tailscale's admin console first, and the page says where.
 
+Tailscale is optional, and the same page installs it on this machine (with
+Tailscale's official installer, then a sign-in link), turns it on and off,
+signs it in and out, and uninstalls it: signed out, then the package, the
+package source its installer added and `/var/lib/tailscale` are removed.
+Turning it off, signing out and uninstalling are refused from a page opened
+over Tailscale, since they would cut that page off part way.
+
 **Mullvad exit node** — on the same page, the panel can turn this machine into
 a Tailscale exit node that sends what it carries through Mullvad, on your own
 Mullvad account. A phone or laptop that picks it stays on the tailnet, so the

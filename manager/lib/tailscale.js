@@ -391,3 +391,115 @@ export async function reconcile(log = () => {}) {
     }
     forget();
 }
+
+// ------------------------------------------------- Tailscale itself, here --
+
+/*
+ * Installing, switching on and off, signing in and out, and uninstalling
+ * Tailscale on this machine -- for anyone who would rather not have it, or
+ * wants it off for a while.
+ *
+ * These change the host itself rather than a container, so they run in the
+ * host's own namespaces: a privileged throwaway container that joins those
+ * of the host's first process (nsenter), so it has the host's package
+ * manager, systemd and files. The panel holds the Docker socket, so this is
+ * nothing it could not already do; it is only ever done when asked.
+ */
+function onHost(script, onLine, { timeoutMs = 10 * 60_000 } = {}) {
+    return deps.run(
+        'docker',
+        // The panel's init is not PID 1 there, and would say so on every line.
+        ['run', '--rm', '--privileged', '--pid=host', '--net=host', '-e', 'TINI_SUBREAPER=1', IMAGE, 'nsenter', '-t', '1', '-m', '-u', '-i', '-n', '-p', '--', 'sh', '-c', script],
+        { onLine, timeoutMs },
+    );
+}
+
+const hostStep = async (script, onLine, failure) => {
+    try {
+        await onHost(script, onLine);
+    } catch (err) {
+        throw new TailscaleError(`${failure}: ${commandError(err)}`, 502);
+    } finally {
+        forget();
+    }
+};
+
+// Signing in: Tailscale hands out a link, which the page shows (status()
+// reads it back as authURL). `login` waits for somebody to open it, so it is
+// given a little while and then left; the daemon keeps the link.
+const LOGIN = 'timeout 20 tailscale login 2>&1 || true';
+
+const INSTALL_SCRIPT = `set -e
+if command -v tailscaled >/dev/null 2>&1; then
+  echo "Tailscale is already installed."
+else
+  echo "Installing Tailscale with its official installer (tailscale.com/install.sh)"
+  if command -v curl >/dev/null 2>&1; then curl -fsSL https://tailscale.com/install.sh | sh
+  elif command -v wget >/dev/null 2>&1; then wget -qO- https://tailscale.com/install.sh | sh
+  else echo "This machine has neither curl nor wget to download the installer with."; exit 1
+  fi
+fi
+systemctl enable --now tailscaled 2>/dev/null || true
+${LOGIN}`;
+
+const UNINSTALL_SCRIPT = `set -e
+if command -v tailscale >/dev/null 2>&1; then
+  echo "Signing this machine out of Tailscale"
+  tailscale logout 2>/dev/null || true
+fi
+systemctl disable --now tailscaled 2>/dev/null || true
+if command -v dpkg >/dev/null 2>&1 && dpkg -s tailscale >/dev/null 2>&1; then
+  DEBIAN_FRONTEND=noninteractive apt-get purge -y tailscale
+  rm -f /etc/apt/sources.list.d/tailscale.list /usr/share/keyrings/tailscale-archive-keyring.gpg
+elif command -v rpm >/dev/null 2>&1 && rpm -q tailscale >/dev/null 2>&1; then
+  if command -v dnf >/dev/null 2>&1; then dnf remove -y tailscale; else yum remove -y tailscale; fi
+  rm -f /etc/yum.repos.d/tailscale.repo
+elif command -v pacman >/dev/null 2>&1 && pacman -Q tailscale >/dev/null 2>&1; then
+  pacman -Rns --noconfirm tailscale
+elif command -v apk >/dev/null 2>&1 && apk info -e tailscale >/dev/null 2>&1; then
+  apk del tailscale
+elif command -v snap >/dev/null 2>&1 && snap list tailscale >/dev/null 2>&1; then
+  snap remove tailscale
+else
+  echo "Tailscale is here, but not from a package this panel knows how to remove. Remove it the way it was put on."
+  exit 1
+fi
+rm -rf /var/lib/tailscale
+echo "Tailscale is no longer on this machine."`;
+
+/** Puts Tailscale on this machine and starts signing it in. */
+export async function install(onLine = () => {}) {
+    await hostStep(INSTALL_SCRIPT, onLine, 'Tailscale could not be installed');
+    onLine('Installed. Open the sign-in link on the Tailscale page to put this machine on your tailnet.');
+}
+
+/** Switches it on (it remembers how it was set up) or off (it stays signed in, and off across restarts). */
+export async function setRunning(on, onLine = () => {}) {
+    const st = await status({ force: true });
+    if (!st.installed) throw new TailscaleError('Tailscale is not installed on this machine.', 409);
+    if (on) {
+        // Signed out: switching on means signing in.
+        if (st.state === 'NeedsLogin') return signIn(onLine);
+        // A plain `up`, with no flags, turns it on and changes nothing else.
+        await hostStep('timeout 30 tailscale up', onLine, 'Tailscale would not turn on');
+        onLine('Tailscale is on.');
+    } else {
+        await hostStep('tailscale down', onLine, 'Tailscale would not turn off');
+        onLine('Tailscale is off. It stays signed in, and stays off after a restart until it is turned on here.');
+    }
+}
+
+export async function signIn(onLine = () => {}) {
+    await hostStep(`systemctl start tailscaled 2>/dev/null || true\n${LOGIN}`, onLine, 'Could not start signing in');
+    onLine('Open the sign-in link on the Tailscale page.');
+}
+
+export async function signOut(onLine = () => {}) {
+    await hostStep('tailscale logout', onLine, 'Tailscale would not sign out');
+    onLine('Signed out. This machine is off your tailnet until it is signed in again.');
+}
+
+/** Takes Tailscale off this machine: signed out, the package, its package source and its settings. */
+export async function uninstall(onLine = () => {}) {
+    await hostStep(UNINSTALL_SCRIPT, onLine, 'Tailscale could not be uninstalled');
+}

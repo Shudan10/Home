@@ -3473,6 +3473,50 @@ function relativeTime(iso) {
 
 const tsCopy = copyButton;
 
+const tsButton = (act, label, cls) => `<button type="button" class="${cls}" data-ts-act="${act}">${label}</button>`;
+
+// What each one asks first. Installing and turning on ask nothing: they
+// only add.
+const TS_CONFIRM = {
+    off: {
+        title: 'Turn Tailscale off?',
+        body: 'Your other devices can no longer reach this machine or its apps over Tailscale, the HTTPS addresses included, until it is turned on again here. It stays signed in, and stays off after a restart.',
+        confirmLabel: 'Turn off',
+    },
+    signout: {
+        title: 'Sign this machine out of Tailscale?',
+        body: 'It leaves your tailnet: nothing reaches it over Tailscale, and the HTTPS addresses stop working. Coming back means signing in again with a link. It stays listed in the admin console until it is removed there.',
+        confirmLabel: 'Sign out',
+        danger: true,
+    },
+    uninstall: {
+        title: 'Uninstall Tailscale from this machine?',
+        body: 'This signs the machine out of your tailnet, then removes from this machine: the Tailscale program and its background service, the package source its installer added, and its settings and sign-in (the folder /var/lib/tailscale). The apps\' Tailscale addresses, HTTPS ones included, stop working. Nothing else is touched: not your tailnet, not your other devices, and not the Mullvad exit node. This machine stays listed in the admin console until you remove it there. It can be installed again from this page.',
+        confirmLabel: 'Uninstall',
+        danger: true,
+        requireText: 'tailscale',
+    },
+};
+
+async function tailscaleAction(act) {
+    const ask = TS_CONFIRM[act];
+    if (ask && !(await askConfirm(ask))) return;
+    const button = document.querySelector(`[data-ts-act="${act}"]`);
+    if (button) button.disabled = true;
+    await queueAction({
+        title: { install: 'Installing Tailscale', on: 'Turning Tailscale on', signin: 'Signing in to Tailscale', off: 'Turning Tailscale off', signout: 'Signing out of Tailscale', uninstall: 'Uninstalling Tailscale' }[act],
+        request: (headers) => api(`/api/tailscale/${act}`, { method: 'POST', body: act === 'uninstall' ? { confirm: 'tailscale' } : {}, headers }),
+    });
+    if (button) button.disabled = false;
+    await loadTailscale({ fresh: true });
+    refreshStatus();
+}
+
+$('tab-tailscale').addEventListener('click', (event) => {
+    const button = event.target.closest('[data-ts-act]');
+    if (button) tailscaleAction(button.dataset.tsAct);
+});
+
 function renderTailscale() {
     const t = tsState;
     if (!t) return;
@@ -3492,19 +3536,22 @@ function renderTailscale() {
         } else if (!t.installed) {
             tag.textContent = 'not installed';
             tag.className = 'tag off';
-            body.innerHTML = `<p class="muted">Tailscale is not on this machine. To put it on, run these in a terminal on it:</p>
-                <pre class="cmd">curl -fsSL https://tailscale.com/install.sh | sh</pre>
-                <pre class="cmd">sudo tailscale up</pre>
-                <p class="muted">The second one prints a link: open it and sign in. Then select <strong>Check again</strong>.</p>`;
-        } else {
-            tag.textContent = t.state === 'NeedsLogin' ? 'signed out' : (t.state ?? 'stopped').toLowerCase();
+            body.innerHTML = `<p class="muted">Tailscale is optional. With it, your own devices reach this machine and its apps from anywhere, with nothing opened on your router. Without it, everything else here works the same.</p>
+                <p class="muted">Install puts it on this machine with Tailscale's official installer, then gives you a link to sign in with.</p>
+                <div class="row">${tsButton('install', 'Install Tailscale', 'primary')}</div>`;
+        } else if (t.state === 'NeedsLogin' || t.authURL) {
+            tag.textContent = 'signed out';
             tag.className = 'tag warn';
-            body.innerHTML = t.authURL
-                ? `<p class="muted">Tailscale is waiting for somebody to sign in. Open this link and sign in:</p>
+            body.innerHTML = (t.authURL
+                ? `<p class="muted">Tailscale is waiting for somebody to sign in. Open this link and sign in, then select <strong>Check again</strong>:</p>
                    <p><a href="${escapeHtml(t.authURL)}" target="_blank" rel="noreferrer noopener">${escapeHtml(t.authURL)} ↗</a></p>`
-                : `<p class="muted">Tailscale is installed but not connected. In a terminal on this machine, run:</p>
-                   <pre class="cmd">sudo tailscale up</pre>
-                   <p class="muted">If it prints a link, open it and sign in. Then select <strong>Check again</strong>.</p>`;
+                : `<p class="muted">Tailscale is installed but not signed in, so this machine is not on a tailnet.</p>`) +
+                `<div class="row">${t.authURL ? '' : tsButton('signin', 'Sign in', 'primary')}${tsButton('uninstall', 'Uninstall Tailscale', 'ghost danger')}</div>`;
+        } else {
+            tag.textContent = 'off';
+            tag.className = 'tag off';
+            body.innerHTML = `<p class="muted">Tailscale is switched off on this machine${t.account ? `, still signed in as ${escapeHtml(t.account)}` : ''}. Nothing reaches it over Tailscale until it is turned on, and it stays off after a restart.</p>
+                <div class="row">${tsButton('on', 'Turn on', 'primary')}${tsButton('signout', 'Sign out', 'ghost')}${tsButton('uninstall', 'Uninstall Tailscale', 'ghost danger')}</div>`;
         }
     } else {
         const tag = $('ts-state');

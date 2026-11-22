@@ -1916,6 +1916,48 @@ route('GET', /^\/api\/tailscale$/, async (req, res, match, url) =>
     sendJson(res, 200, await tailscale.status({ force: url.searchParams.has('fresh') })),
 );
 
+/*
+ * Tailscale itself on this machine: install, on and off, sign in and out,
+ * uninstall -- it is optional, and some would rather not have it at all.
+ *
+ * Turning it off, signing out or uninstalling from a page opened over
+ * Tailscale would cut that page off half way, with no way back from it, so
+ * those are refused there: they are done from the home network.
+ */
+function overTailscale(req) {
+    const hosts = [req.headers.host, req.headers['x-forwarded-host']].map((h) => hostOnly(String(h ?? '')).toLowerCase());
+    return (
+        Boolean(req.headers['tailscale-user-login']) ||
+        hosts.some((h) => h.endsWith('.ts.net') || h.startsWith('fd7a:115c:a1e0:') || /^100\.(6[4-9]|[7-9]\d|1[01]\d|12[0-7])\.\d+\.\d+$/.test(h))
+    );
+}
+
+const TS_ACTIONS = {
+    install: { title: 'Installing Tailscale', run: (onLine) => tailscale.install(onLine) },
+    on: { title: 'Turning Tailscale on', run: (onLine) => tailscale.setRunning(true, onLine) },
+    signin: { title: 'Signing in to Tailscale', run: (onLine) => tailscale.signIn(onLine) },
+    off: { title: 'Turning Tailscale off', cutsOff: true, run: (onLine) => tailscale.setRunning(false, onLine) },
+    signout: { title: 'Signing out of Tailscale', cutsOff: true, run: (onLine) => tailscale.signOut(onLine) },
+    uninstall: { title: 'Uninstalling Tailscale', cutsOff: true, confirm: true, run: (onLine) => tailscale.uninstall(onLine) },
+};
+
+route('POST', /^\/api\/tailscale\/(install|on|signin|off|signout|uninstall)$/, async (req, res, match) => {
+    const action = TS_ACTIONS[match[1]];
+    const body = await readBody(req);
+    if (action.confirm && body.confirm !== 'tailscale') {
+        return fail(res, 400, 'The uninstall request did not confirm it meant Tailscale.');
+    }
+    if (action.cutsOff && overTailscale(req)) {
+        return fail(res, 409, 'This page is open over Tailscale, so that would cut it off part way. Open the panel by its home-network address and do it from there.');
+    }
+    const job = jobs.start(action.title, async (onLine) => {
+        await action.run(onLine);
+        // The apps' "over Tailscale" addresses come and go with it.
+        await host.tailscale({ force: true }).catch(() => {});
+    }, { key: `tailscale:${match[1]}` });
+    sendJson(res, 202, { ok: true, jobId: job.id });
+});
+
 route('POST', /^\/api\/tailscale\/serve\/(nextcloud|jellyfin|mealplan|panel)$/, async (req, res, match) => {
     const key = match[1];
     const on = (await readBody(req)).on === true;
