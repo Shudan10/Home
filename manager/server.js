@@ -5,7 +5,6 @@ import fs from 'node:fs';
 import net from 'node:net';
 import os from 'node:os';
 import path from 'node:path';
-import { Readable } from 'node:stream';
 import { fileURLToPath } from 'node:url';
 
 import { COMPOSE_FILE, CONF_DIR, ensureDirs, STACK_HOST } from './lib/paths.js';
@@ -20,7 +19,6 @@ import * as selfservice from './lib/selfservice.js';
 import * as tunnel from './lib/tunnel.js';
 import * as tailscale from './lib/tailscale.js';
 import * as mullvad from './lib/mullvad.js';
-import * as kachat from './lib/kachat.js';
 import * as lifecycle from './lib/lifecycle.js';
 import * as minecraft from './lib/minecraft.js';
 import * as updates from './lib/updates.js';
@@ -424,13 +422,6 @@ async function notifyPublished(key, domain, onLine = () => {}) {
     // put in front of every link it builds. A name on its own is only right
     // when the proxy happens to be on the default port.
     const origin = publicOriginFor(key);
-
-    // Its trusted name and the address its links carry follow the published
-    // one. lib/kachat.js does it, in the KaChat Nextcloud only.
-    if (key === 'kachat') {
-        await kachat.applyPublicHost(onLine).catch((err) => onLine(`KaChat Nextcloud was not updated: ${err.message}`));
-        return;
-    }
 
     if (key === 'jellyfin') {
         const next = origin ?? '';
@@ -1625,9 +1616,6 @@ route('POST', /^\/api\/services\/([a-z-]+)\/install$/, async (req, res, match) =
             apps.renderAppsPortsOverride(appsCfg);
         }
 
-        // Its database and admin passwords, before compose first reads them.
-        if (key === 'kachat') kachat.ensureSecrets();
-
         await lifecycle.install(key, onLine);
         // Installing is what builds the image, so it is what has something to
         // record. Without this the Updates tab says "not built yet" about an
@@ -1667,8 +1655,6 @@ route('POST', /^\/api\/services\/([a-z-]+)\/(start|stop)$/, async (req, res, mat
         // Settings that live inside the app rather than in compose have to be
         // reapplied to the container that has just come up.
         if (running && match[1] === 'nextcloud') await reconcileNextcloud(onLine);
-        // The first start is also when it sets itself up and makes its account.
-        if (running && match[1] === 'kachat') await kachat.afterStart(onLine);
     }, { key: `power:${match[1]}:${running ? 'start' : 'stop'}`, app: match[1] });
     sendJson(res, 202, { ok: true, jobId: job.id });
 });
@@ -1685,16 +1671,9 @@ route('POST', /^\/api\/services\/([a-z-]+)\/uninstall$/, async (req, res, match)
         return fail(res, 400, 'The uninstall request did not confirm which service it meant.');
     }
 
-    // A name on the internet pointing at nothing is a broken link in every
-    // chat it was sent in; it is taken off first, on purpose.
-    if (key === 'kachat' && tunnel.originFor('kachat')) {
-        return fail(res, 409, 'Take its name off the internet first, under Tunnel & domains.');
-    }
-
     const keepData = body.keepData === true;
     const job = jobs.start(`Uninstall ${unit.label}`, async (onLine) => {
         const removed = await lifecycle.uninstall(key, { keepData, onLine });
-        if (key === 'kachat') kachat.forget({ keepData }, onLine);
         updates.forget(key);
 
         // Back to how it looked before it was ever installed.
@@ -1872,7 +1851,7 @@ route('POST', /^\/api\/tunnel\/connect$/, async (req, res) => {
         await tunnel.connect(token, onLine);
         // Anything already published gets told its address again: a reconnect
         // can be the first time a fresh install learns it.
-        for (const key of ['nextcloud', 'jellyfin', 'kachat']) {
+        for (const key of ['nextcloud', 'jellyfin']) {
             if (tunnel.originFor(key)) await notifyPublished(key, new URL(tunnel.originFor(key)).hostname, onLine);
         }
     });
@@ -1913,7 +1892,7 @@ route('DELETE', /^\/api\/tunnel\/routes\/([a-z0-9.-]+)$/, async (req, res, match
         const route = await tunnel.unpublish(hostname, onLine);
         // The app's address moves to its next name, or goes; either way it is
         // told, so Nextcloud stops putting a dead name in its e-mails.
-        if (['nextcloud', 'jellyfin', 'kachat'].includes(route.service)) await notifyPublished(route.service, null, onLine);
+        if (['nextcloud', 'jellyfin'].includes(route.service)) await notifyPublished(route.service, null, onLine);
     });
     sendJson(res, 202, { ok: true, jobId: job.id });
 });
@@ -1921,7 +1900,7 @@ route('DELETE', /^\/api\/tunnel\/routes\/([a-z0-9.-]+)$/, async (req, res, match
 route('POST', /^\/api\/tunnel\/disconnect$/, async (req, res) => {
     const job = jobs.start('Disconnecting from Cloudflare', async (onLine) => {
         await tunnel.disconnect(onLine);
-        for (const key of ['nextcloud', 'jellyfin', 'kachat']) await notifyPublished(key, null, onLine).catch(() => {});
+        for (const key of ['nextcloud', 'jellyfin']) await notifyPublished(key, null, onLine).catch(() => {});
     });
     sendJson(res, 202, { ok: true, jobId: job.id });
 });
@@ -2006,71 +1985,6 @@ route('POST', /^\/api\/mullvad\/location$/, async (req, res) => {
 route('POST', /^\/api\/mullvad\/remove$/, async (req, res) => {
     const job = jobs.start('Removing the Mullvad exit node', (onLine) => mullvad.remove(onLine));
     sendJson(res, 202, { ok: true, jobId: job.id });
-});
-
-// ------------------------------------------------------------- kachat ---
-
-/*
- * KaChat Nextcloud: lib/kachat.js has the why. Installing, the switch and
- * uninstalling go through /api/services like every app; these are the rest,
- * answered on the spot -- an app password has to come back in the answer,
- * since it is shown once and never kept.
- */
-const kachatTry = (fn) => async (req, res, match, url) => {
-    try {
-        const out = await fn(req, res, match, url);
-        if (!res.headersSent) sendJson(res, 200, out ?? { ok: true });
-    } catch (err) {
-        fail(res, err.status ?? 500, err.message);
-    }
-};
-
-route('GET', /^\/api\/kachat$/, kachatTry(() => kachat.status()));
-
-route('POST', /^\/api\/kachat\/accounts$/, kachatTry(async (req) => kachat.addAccount((await readBody(req)).username)));
-
-route('DELETE', /^\/api\/kachat\/accounts\/([a-z0-9._-]+)$/, kachatTry((req, res, m) => kachat.removeAccount(m[1])));
-
-route('PUT', /^\/api\/kachat\/accounts\/([a-z0-9._-]+)\/quota$/, kachatTry(async (req, res, m) => kachat.setQuota(m[1], (await readBody(req)).quota)));
-
-route('POST', /^\/api\/kachat\/accounts\/([a-z0-9._-]+)\/app-passwords$/, kachatTry(async (req, res, m) => kachat.addAppPassword(m[1], (await readBody(req)).name)));
-
-route('DELETE', /^\/api\/kachat\/accounts\/([a-z0-9._-]+)\/app-passwords\/(\d+)$/, kachatTry((req, res, m) => kachat.revokeAppPassword(m[1], m[2])));
-
-route('GET', /^\/api\/kachat\/accounts\/([a-z0-9._-]+)\/shares$/, kachatTry(async (req, res, m) => ({ shares: await kachat.shares(m[1]) })));
-
-route('DELETE', /^\/api\/kachat\/accounts\/([a-z0-9._-]+)\/shares\/(\d+)$/, kachatTry((req, res, m) => kachat.stopSharing(m[1], m[2])));
-
-route('GET', /^\/api\/kachat\/accounts\/([a-z0-9._-]+)\/preview\/(\d+)$/, async (req, res, m) => {
-    try {
-        const img = await kachat.preview(m[1], m[2]);
-        res.writeHead(200, { 'Content-Type': img.type, 'Cache-Control': 'private, max-age=3600', 'X-Content-Type-Options': 'nosniff' });
-        res.end(img.body);
-    } catch (err) {
-        res.writeHead(err.status === 404 ? 404 : 502);
-        res.end();
-    }
-});
-
-route('GET', /^\/api\/kachat\/accounts\/([a-z0-9._-]+)\/files$/, kachatTry(async (req, res, m) => kachat.folder(m[1])));
-
-// Always a download, never shown in the panel's page: a file an app put in
-// the account is not something the panel's own origin should render.
-route('GET', /^\/api\/kachat\/accounts\/([a-z0-9._-]+)\/file$/, async (req, res, m, url) => {
-    let file;
-    try {
-        file = await kachat.download(m[1], url.searchParams.get('path'));
-    } catch (err) {
-        return fail(res, err.status ?? 500, err.message);
-    }
-    res.writeHead(200, {
-        'Content-Type': 'application/octet-stream',
-        'Content-Disposition': `attachment; filename*=UTF-8''${encodeURIComponent(file.name)}`,
-        'X-Content-Type-Options': 'nosniff',
-        'Cache-Control': 'no-store',
-        ...(file.length ? { 'Content-Length': file.length } : {}),
-    });
-    Readable.fromWeb(file.body).on('error', () => res.destroy()).pipe(res);
 });
 
 /**
@@ -2484,11 +2398,6 @@ async function bootstrap() {
     // Nextcloud's background jobs: a minute after start, then every five.
     setTimeout(() => runNextcloudCron().catch(() => {}), 60_000).unref?.();
     setInterval(() => runNextcloudCron().catch(() => {}), 5 * 60_000).unref?.();
-    // The KaChat Nextcloud's background jobs: expired shares, previews.
-    setInterval(() => !jobs.busy && kachat.runCron().catch(() => {}), 5 * 60_000).unref?.();
-    // What KaChat Nextcloud's starts apply, applied to one already running
-    // without waiting for its next start: no Talk, and CORS for KaChat's site.
-    setTimeout(() => !jobs.busy && kachat.reapply().catch(() => {}), 60_000).unref?.();
 
     // Queued rather than run directly, so the nightly copy shares the one-at-
     // a-time queue with everything else and cannot start while an image is

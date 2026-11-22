@@ -98,25 +98,9 @@ devices get IPv4 only and their IPv6 is refused at once rather than sent out
 the home connection. The `net.ipv6` settings it runs with need IPv6 enabled in
 the host's kernel (see the comment on the service in `docker-compose.yml`).
 
-**KaChat Nextcloud** — a second Nextcloud, separate from the personal one, for
-the KaChat and KaPay apps: the photo, video and voice messages KaChat sends as
-links, the contacts backup both apps share (encrypted on the phone), and
-KaPay's portfolio files. It has no Nextcloud Talk, so KaChat calls do not go
-through it. KaChat's web app at https://desktop.kachat.app connects to it
-straight from the browser: Apache in its container sends CORS headers for that
-one site, on only what KaChat calls, and answers the preflight itself. It installs, switches on and off, and
-uninstalls like every other app; the first time its switch starts it, it sets
-itself up and makes the account the apps sign in to. Its page has the rest:
-accounts, app passwords to paste into the apps, the links that have been
-shared with a Stop sharing button, and the KaChat folder (every file the
-two apps have backed up, read live, each one downloadable). Published
-through the tunnel, its name lets through only what the two apps use
-(`ALLOWED_PATHS` in `manager/lib/kachat.js`); Nextcloud's web login and pages
-are not on the internet.
-
 **Backups** — one page, in the top bar, for everything worth keeping, all on one
-drive plugged into the machine. Each app's own data (both Nextclouds' databases
-and settings, KaChat's files, Jellyfin's users and watch history, Meal Plan,
+drive plugged into the machine. Each app's own data (Nextcloud's database
+and settings, Jellyfin's users and watch history, Meal Plan,
 the Minecraft worlds, and the panel's own `.env` and `conf/`) is copied as a
 dated archive every night at 3 AM, in the machine's timezone, and the last few
 are kept (three unless changed) in `Home Server backups/` on the drive.

@@ -1,7 +1,6 @@
 import crypto from 'node:crypto';
 import * as cf from './cloudflare.js';
 import * as dockerctl from './dockerctl.js';
-import * as kachat from './kachat.js';
 import { APPS, loadAppsConfig } from './apps.js';
 import { authConfigured } from './auth.js';
 import { DEFAULT_MANAGER_CONFIG, loadManagerConfig, readEnvFile, saveManagerConfig, updateEnvFile } from './store.js';
@@ -61,15 +60,6 @@ export const SERVICES = [
         origin: appOrigin('mealplan'),
         app: 'mealplan',
         note: "Family Hub has its own family password. On a phone, open the address and use Add to Home Screen. Make the iPhone calendar link from this address, under Family Hub's Settings, and it updates away from home too.",
-    },
-    {
-        key: 'kachat',
-        label: 'KaChat Nextcloud',
-        detail: 'For the KaChat and KaPay apps: photo, video and voice links, contacts and portfolio backup.',
-        origin: kachat.ORIGIN,
-        // Only what the two apps use gets through; see kachat.ALLOWED_PATHS.
-        path: kachat.ALLOWED_PATHS,
-        note: 'Only what KaChat and KaPay use is reachable on this name: their files and share links. Nextcloud\'s web login and pages are not on the internet. A name like "share" or "kachat" reads well in a chat.',
     },
     {
         key: 'panel',
@@ -142,9 +132,6 @@ const PANEL_NEEDS_PASSWORD =
 export function blockedReason(key, origin = null) {
     if ((key === 'panel' || (key === 'custom' && origin && isPanelOrigin(origin))) && !authConfigured()) {
         return PANEL_NEEDS_PASSWORD;
-    }
-    if (key === 'kachat' && !kachat.isInstalled()) {
-        return 'KaChat Nextcloud is not installed yet. Install it from its page under Apps, then publish it.';
     }
     if (key === 'mealplan' && !(readEnvFile().MEALPLAN_PASSWORD_HASH || '').trim()) {
         return 'Family Hub has no family password yet, so on the internet anyone who found the address could read and change your calendar and plans. Set one under Family Hub, Settings, then publish it.';

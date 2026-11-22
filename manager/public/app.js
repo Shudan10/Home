@@ -230,7 +230,6 @@ function showApp() {
     loadTunnel();
     // For the sidebar dot, and the HTTPS addresses on each app's page.
     loadTailscale();
-    loadKachat();
     // Drive discovery runs a container, so this is the one load that costs
     // something. Once on sign-in is enough -- Rescan is there for the moment a
     // drive is plugged in afterwards.
@@ -301,7 +300,6 @@ function selectTab(name) {
     // Asked on arrival: the tunnel's health is Cloudflare's to report, live.
     if (name === 'tunnel') loadTunnel();
     // Devices come and go, so this is read fresh on arrival too.
-    if (name === 'kachat') loadKachat();
     if (name === 'tailscale') {
         loadTailscale();
         if (activeSubtab('tailscale') === 'ts-mullvad') loadMullvad();
@@ -1383,7 +1381,7 @@ const formFields = (name) =>
         minecraft: [...Object.values(MC_CHECKS), ...Object.values(MC_FIELDS)],
         backup: [
             'backup-destination', 'snap-enabled', 'snap-keep',
-            ...['nextcloud', 'nextcloud-files', 'kachat', 'jellyfin', 'mealplan', 'minecraft', 'panel'].map((k) => `snap-svc-${k}`),
+            ...['nextcloud', 'nextcloud-files', 'jellyfin', 'mealplan', 'minecraft', 'panel'].map((k) => `snap-svc-${k}`),
         ],
     })[name] ?? [];
 
@@ -3032,7 +3030,6 @@ const UNINSTALL_COPY = {
     jellyfin: 'its library, artwork and watch history. Your media folders are mounted read-only and are left alone',
     mealplan: 'the family, its calendar and chores, the meal library and every week that has been planned',
     minecraft: 'the world and everything built in it, and the allow list, operators and bans',
-    kachat: 'every photo, video and voice message sent from it, and the contacts backups in it. Every link sent from it stops working',
 };
 const uninstallCopy = (key) => UNINSTALL_COPY[key] ?? 'its data';
 
@@ -3047,10 +3044,6 @@ async function loadServices() {
         renderInstallGate(key, state);
     }
     renderUninstallCards();
-    // Its page reads more than this poll knows, so it is read again whenever
-    // the switch or an install changes what this poll does know.
-    const kc = serviceState.kachat;
-    if (kc && kcState && (kc.installed !== kcState.installed || kc.running !== kcState.running)) loadKachat();
 }
 
 /** The sidebar row: a button before it exists, a switch after. */
@@ -3241,7 +3234,7 @@ let tunnelState = null;
 
 // What the name box suggests for each service, so the obvious choice is one
 // keystroke away rather than a decision.
-const SUGGESTED_NAME = { nextcloud: 'cloud', jellyfin: 'media', mealplan: 'meals', kachat: 'share', panel: 'panel', custom: 'home' };
+const SUGGESTED_NAME = { nextcloud: 'cloud', jellyfin: 'media', mealplan: 'meals', panel: 'panel', custom: 'home' };
 
 async function loadTunnel() {
     try {
@@ -3855,372 +3848,6 @@ $('mv-remove').addEventListener('click', async () => {
         request: (headers) => api('/api/mullvad/remove', { method: 'POST', headers }),
     });
     loadMullvad();
-});
-
-// ------------------------------------------------------- kachat nextcloud ---
-
-/*
- * KaChat Nextcloud: a separate Nextcloud for the KaChat and KaPay apps, run
- * entirely from here -- install, accounts, app passwords, the links that
- * have been shared, and its files.
- */
-let kcState = null;
-let kcAccount = null;
-
-async function loadKachat() {
-    try {
-        kcState = await api('/api/kachat');
-    } catch {
-        return;
-    }
-    renderKachat();
-}
-
-const kcAccounts = () => kcState?.accounts ?? [];
-const kcCurrent = () => kcAccounts().find((a) => a.username === kcAccount) ?? kcAccounts()[0] ?? null;
-
-function renderKachat() {
-    const k = kcState;
-    if (!k) return;
-    // Installing, the switch and the sidebar dot are the panel's usual ones;
-    // this page is what comes after. Before the first start there is nothing
-    // set up to show, so it says what the switch will do.
-    // Not installed, the cards stay as a preview under the install screen,
-    // the way every other app's page does.
-    if (!k.installed) {
-        for (const id of ['kc-live', 'kc-connect-card']) $(id).hidden = false;
-        $('kc-setup').hidden = true;
-        return;
-    }
-    $('kc-setup').hidden = k.setUp;
-    $('kc-live').hidden = !k.setUp;
-    // Accounts are read from Nextcloud itself, which a switched-off one
-    // cannot answer; the status card says it is off instead.
-    $('kc-connect-card').hidden = !k.setUp || !k.running;
-    if (!k.setUp) return;
-
-    const accounts = kcAccounts();
-    if (!kcCurrent() && accounts.length) kcAccount = accounts[0].username;
-    else if (kcCurrent()) kcAccount = kcCurrent().username;
-    const acct = kcCurrent();
-    const hasPw = Boolean(acct?.appPasswords?.length);
-
-    const tag = $('kc-state');
-    const ready = k.running && k.server && hasPw;
-    tag.textContent = !k.running ? 'stopped' : ready ? 'ready' : 'needs finishing';
-    tag.className = `tag ${ready ? 'ok' : k.running ? 'warn' : 'off'}`;
-
-    const check = (done, text) => `<li><span class="svc-dot ${done ? 'ok' : 'bad'}"></span><span>${text}</span></li>`;
-    // Switched off, the one thing worth saying is that; the rest is read
-    // from a Nextcloud that is not answering.
-    $('kc-checks').innerHTML = !k.running
-        ? check(false, 'Switched off. Links sent from it do not open until its switch in the sidebar starts it again.')
-        : [
-              check(true, 'Running.'),
-              check(Boolean(k.server), k.server ? `On your domain at <strong>${escapeHtml(k.server)}</strong>.` : 'Not on your domain yet.'),
-              check(Boolean(acct), acct ? `Account <strong>${escapeHtml(acct.username)}</strong> is ready.` : 'No account yet. Add one under Accounts.'),
-              check(hasPw, hasPw ? 'It has an app password.' : 'No app password yet. Make one below.'),
-          ].join('');
-
-    $('kc-next').innerHTML =
-        k.running && !k.server
-            ? `<div class="verdict"><p><strong>Put it on your domain.</strong> Open <a href="#" data-goto-tab="tunnel">Tunnel &amp; domains</a>, choose <strong>KaChat Nextcloud</strong> under <strong>Publish something</strong>, and give it a name such as <code>share</code>. Only what KaChat and KaPay use is reachable on that name.</p></div>`
-            : '';
-
-    // Connect apps.
-    const pick = (sel) => {
-        $(sel).innerHTML = accounts.map((a) => `<option value="${escapeHtml(a.username)}" ${a.username === kcAccount ? 'selected' : ''}>${escapeHtml(a.username)}</option>`).join('');
-    };
-    pick('kc-account-pick');
-    pick('kc-media-pick');
-    pick('kc-files-pick');
-    $('kc-account-pick-row').hidden = accounts.length < 2;
-    $('kc-media-pick-row').hidden = accounts.length < 2;
-    $('kc-files-pick-row').hidden = accounts.length < 2;
-
-    $('kc-server').textContent = k.server ?? 'publish it on your domain first';
-    $('kc-server-copy').innerHTML = k.server ? copyButton(k.server) : '';
-    $('kc-username').textContent = acct?.username ?? '–';
-    $('kc-username-copy').innerHTML = acct ? copyButton(acct.username) : '';
-    $('kc-pw-go').disabled = !acct || !k.running;
-    $('kc-pw-list').innerHTML = (acct?.appPasswords ?? [])
-        .map(
-            (t) => `<div class="ts-row">
-                <div class="ts-row-main">
-                    <span class="ts-row-title">${escapeHtml(t.name)}</span>
-                    <span class="muted">${t.lastActivity ? `last activity ${relativeTime(t.lastActivity)}` : 'not used yet'}</span>
-                </div>
-                <button type="button" class="ghost danger" data-kc-revoke="${escapeHtml(String(t.id))}">Revoke</button>
-            </div>`,
-        )
-        .join('');
-
-    // Accounts.
-    $('kc-accounts').innerHTML = accounts.length
-        ? accounts
-              .map((a) => {
-                  const quota = a.quota && a.quota !== 'none' ? a.quota : 'no limit';
-                  return `<div class="ts-row">
-                    <div class="ts-row-main">
-                        <span class="ts-row-title">${escapeHtml(a.username)}</span>
-                        <span class="muted">${a.used !== null ? humanBytes(a.used) : '–'} used of ${escapeHtml(quota)} · ${a.appPasswords.length} app password${a.appPasswords.length === 1 ? '' : 's'}</span>
-                    </div>
-                    <div class="row kc-quota">
-                        <input value="${escapeHtml(a.quota && a.quota !== 'none' ? a.quota : '')}" placeholder="20 GB" data-kc-quota-input="${escapeHtml(a.username)}" size="8">
-                        <button type="button" class="ghost" data-kc-quota="${escapeHtml(a.username)}">Set space</button>
-                        <button type="button" class="ghost danger" data-kc-remove-user="${escapeHtml(a.username)}">Remove</button>
-                    </div>
-                </div>`;
-              })
-              .join('')
-        : '<p class="muted">No accounts yet.</p>';
-}
-
-async function loadKachatMedia() {
-    const user = $('kc-media-pick').value || kcAccount;
-    const box = $('kc-media');
-    if (!user || !kcState?.running) {
-        box.innerHTML = '<p class="muted">Nothing to show while it is stopped or has no account.</p>';
-        $('kc-media-count').textContent = '–';
-        return;
-    }
-    box.innerHTML = '<p class="muted">Reading the links…</p>';
-    let list;
-    try {
-        ({ shares: list } = await api(`/api/kachat/accounts/${encodeURIComponent(user)}/shares`));
-    } catch (e) {
-        box.innerHTML = `<p class="verdict bad">${escapeHtml(e.message)}</p>`;
-        return;
-    }
-    $('kc-media-count').textContent = `${list.length} shared`;
-    const kind = (m) => (String(m).startsWith('video/') ? 'video' : String(m).startsWith('audio/') ? 'voice' : String(m).startsWith('image/') ? 'photo' : 'file');
-    box.innerHTML = list.length
-        ? list
-              .map(
-                  (s) => `<div class="kc-media-item">
-                    ${
-                        kind(s.mime) === 'voice'
-                            ? '<div class="kc-thumb kc-thumb-voice" aria-hidden="true">♪</div>'
-                            : `<img class="kc-thumb" loading="lazy" alt="" src="/api/kachat/accounts/${encodeURIComponent(user)}/preview/${encodeURIComponent(s.fileId)}">`
-                    }
-                    <div class="ts-row-main">
-                        <span class="ts-row-title">${escapeHtml(s.name)}</span>
-                        <span class="muted">${kind(s.mime)}${s.created ? ` · shared ${relativeTime(s.created)}` : ''}${s.expires ? ` · until ${escapeHtml(new Date(s.expires).toLocaleDateString())}` : ''}</span>
-                        <span class="ts-addr"><a href="${escapeHtml(s.url)}" target="_blank" rel="noreferrer noopener">${escapeHtml(s.url)} ↗</a>${copyButton(s.url)}</span>
-                    </div>
-                    <button type="button" class="ghost danger" data-kc-unshare="${escapeHtml(String(s.id))}" data-kc-unshare-name="${escapeHtml(s.name)}">Stop sharing</button>
-                </div>`,
-              )
-              .join('')
-        : '<p class="muted">Nothing has been shared from this account yet.</p>';
-}
-
-// A file with no preview (a video Nextcloud has not made one for yet) gets a
-// plain play mark instead of a broken image.
-$('kc-media').addEventListener(
-    'error',
-    (event) => {
-        if (!event.target.matches?.('img.kc-thumb')) return;
-        event.target.replaceWith(Object.assign(document.createElement('div'), { className: 'kc-thumb kc-thumb-voice', textContent: '▶' }));
-    },
-    true,
-);
-
-// What a file is, in the words of the apps that wrote it. Anything else is
-// shown by its name alone.
-function kcFileNote(f) {
-    if (/(^|\/)kachat-contacts\.json$/i.test(f.path)) return 'Contacts backup, shared by KaChat and KaPay. Encrypted with your wallet seed.';
-    if (/(^|\/)kachat-backup\.json$/i.test(f.path)) return 'KaChat backup.';
-    if (/portfolio/i.test(f.path) && /\.json$/i.test(f.path)) return 'KaPay portfolio. Not encrypted: readable on this server.';
-    if (/^KaChat\/Media\//.test(f.path)) return f.shared ? 'Sent media, its link is open.' : 'Sent media, no open link.';
-    return '';
-}
-
-async function loadKachatFiles() {
-    const user = $('kc-files-pick').value || kcAccount;
-    const box = $('kc-files');
-    if (!user || !kcState?.running) {
-        box.innerHTML = '<p class="muted">Nothing to show while it is stopped or has no account.</p>';
-        $('kc-files-count').textContent = '–';
-        return;
-    }
-    box.innerHTML = '<p class="muted">Reading the folder…</p>';
-    let out;
-    try {
-        out = await api(`/api/kachat/accounts/${encodeURIComponent(user)}/files`);
-    } catch (e) {
-        box.innerHTML = `<p class="verdict bad">${escapeHtml(e.message)}</p>`;
-        return;
-    }
-    const files = out.files.filter((f) => !f.folder);
-    const total = files.reduce((n, f) => n + f.size, 0);
-    $('kc-files-count').textContent = `${files.length} file${files.length === 1 ? '' : 's'} · ${humanBytes(total)}`;
-    if (!files.length) {
-        box.innerHTML = '<p class="muted">Nothing backed up yet. Once KaChat or KaPay is signed in to this account, its backups and sent media show up here.</p>';
-        return;
-    }
-    // Grouped by the folder each file sits in, the KaChat folder first and
-    // its media last, newest first inside each.
-    const groups = new Map();
-    for (const f of files) {
-        const dir = f.path.includes('/') ? f.path.slice(0, f.path.lastIndexOf('/')) : '';
-        if (!groups.has(dir)) groups.set(dir, []);
-        groups.get(dir).push(f);
-    }
-    const rank = (d) => (d === 'KaChat' ? 0 : d.startsWith('KaChat/Media') ? 2 : 1);
-    const dirs = [...groups.keys()].sort((a, b) => rank(a) - rank(b) || a.localeCompare(b));
-    const href = (f) => `/api/kachat/accounts/${encodeURIComponent(user)}/file?path=${encodeURIComponent(f.path)}`;
-    box.innerHTML =
-        dirs
-            .map((dir) => {
-                const list = groups.get(dir).sort((a, b) => String(b.modified).localeCompare(String(a.modified)));
-                const size = list.reduce((n, f) => n + f.size, 0);
-                const rows = list
-                    .map((f) => {
-                        const note = kcFileNote(f);
-                        return `<div class="kc-file">
-                            <div class="ts-row-main">
-                                <span class="ts-row-title">${escapeHtml(f.name)}</span>
-                                <span class="muted">${humanBytes(f.size)}${f.modified ? ` · ${relativeTime(f.modified)}` : ''}${note ? ` · ${escapeHtml(note)}` : ''}</span>
-                            </div>
-                            <button type="button" class="ghost" data-kc-download="${escapeHtml(href(f))}">Download</button>
-                        </div>`;
-                    })
-                    .join('');
-                return `<details class="kc-dir" ${list.length <= 30 ? 'open' : ''}>
-                    <summary><strong>${escapeHtml(dir ? `${dir}/` : 'Top level')}</strong> <span class="muted">${list.length} file${list.length === 1 ? '' : 's'} · ${humanBytes(size)}</span></summary>
-                    ${rows}
-                </details>`;
-            })
-            .join('') + (out.truncated ? '<p class="hint">Only the first 5,000 entries are shown.</p>' : '');
-}
-
-document.querySelector('[data-subtab="kc-files"]').addEventListener('click', loadKachatFiles);
-$('kc-files-refresh').addEventListener('click', loadKachatFiles);
-$('kc-files-pick').addEventListener('change', loadKachatFiles);
-
-document.querySelector('[data-subtab="kc-media"]').addEventListener('click', loadKachatMedia);
-$('kc-media-refresh').addEventListener('click', loadKachatMedia);
-$('kc-media-pick').addEventListener('change', loadKachatMedia);
-$('kc-account-pick').addEventListener('change', () => {
-    kcAccount = $('kc-account-pick').value;
-    $('kc-pw-new').hidden = true;
-    renderKachat();
-});
-$('kc-refresh').addEventListener('click', loadKachat);
-
-$('tab-kachat').addEventListener('click', async (event) => {
-    const goto = event.target.closest('[data-goto-tab]');
-    if (goto) {
-        event.preventDefault();
-        selectTab(goto.dataset.gotoTab);
-        return;
-    }
-    const revoke = event.target.closest('[data-kc-revoke]');
-    if (revoke) {
-        const sure = await askConfirm({
-            title: 'Revoke this app password?',
-            body: 'The app using it is signed out at once and has to be given a new one.',
-            confirmLabel: 'Revoke',
-            danger: true,
-        });
-        if (!sure) return;
-        try {
-            await api(`/api/kachat/accounts/${encodeURIComponent(kcAccount)}/app-passwords/${revoke.dataset.kcRevoke}`, { method: 'DELETE' });
-            toast('Revoked.');
-        } catch (e) {
-            toast(e.message, 'bad');
-        }
-        return loadKachat();
-    }
-    const download = event.target.closest('[data-kc-download]');
-    if (download) {
-        // The panel answers it as an attachment, so this saves and stays put.
-        Object.assign(document.createElement('a'), { href: download.dataset.kcDownload, download: '' }).click();
-        return;
-    }
-    const unshare = event.target.closest('[data-kc-unshare]');
-    if (unshare) {
-        const user = $('kc-media-pick').value || kcAccount;
-        const sure = await askConfirm({
-            title: `Stop sharing ${unshare.dataset.kcUnshareName}?`,
-            body: 'The link stops working for everyone who has it, including in chats already sent. The file itself stays in the account.',
-            confirmLabel: 'Stop sharing',
-            danger: true,
-        });
-        if (!sure) return;
-        try {
-            await api(`/api/kachat/accounts/${encodeURIComponent(user)}/shares/${unshare.dataset.kcUnshare}`, { method: 'DELETE' });
-            toast('No longer shared.');
-        } catch (e) {
-            toast(e.message, 'bad');
-        }
-        return loadKachatMedia();
-    }
-    const quota = event.target.closest('[data-kc-quota]');
-    if (quota) {
-        const user = quota.dataset.kcQuota;
-        const value = document.querySelector(`[data-kc-quota-input="${CSS.escape(user)}"]`).value.trim() || 'none';
-        try {
-            await api(`/api/kachat/accounts/${encodeURIComponent(user)}/quota`, { method: 'PUT', body: { quota: value } });
-            toast('Saved.');
-        } catch (e) {
-            toast(e.message, 'bad');
-        }
-        return loadKachat();
-    }
-    const removeUser = event.target.closest('[data-kc-remove-user]');
-    if (removeUser) {
-        const user = removeUser.dataset.kcRemoveUser;
-        const sure = await askConfirm({
-            title: `Remove the account ${user}?`,
-            body: 'Everything in it goes: its photos, videos, voice messages and contacts backup. Every link it shared stops working, and KaChat and KaPay signed in with it are signed out.',
-            confirmLabel: 'Remove',
-            danger: true,
-            requireText: user,
-        });
-        if (!sure) return;
-        try {
-            await api(`/api/kachat/accounts/${encodeURIComponent(user)}`, { method: 'DELETE' });
-            toast(`Removed ${user}.`);
-        } catch (e) {
-            toast(e.message, 'bad');
-        }
-        return loadKachat();
-    }
-});
-
-$('kc-pw-go').addEventListener('click', async () => {
-    const name = $('kc-pw-name').value.trim() || 'KaChat';
-    const box = $('kc-pw-new');
-    $('kc-pw-go').disabled = true;
-    try {
-        const r = await api(`/api/kachat/accounts/${encodeURIComponent(kcAccount)}/app-passwords`, { method: 'POST', body: { name } });
-        box.hidden = false;
-        box.innerHTML = `<p><strong>App password for ${escapeHtml(r.name)}</strong>. Copy it into the app now: it is shown only this once.</p>
-            <div class="media-row"><span class="kc-field">Password</span><code>${escapeHtml(r.password)}</code>${copyButton(r.password)}</div>`;
-        $('kc-pw-name').value = '';
-    } catch (e) {
-        toast(e.message, 'bad');
-    }
-    $('kc-pw-go').disabled = false;
-    loadKachat();
-});
-
-$('kc-new-user-go').addEventListener('click', async () => {
-    const username = $('kc-new-user').value.trim();
-    if (!username) return toast('Type a username first.', 'bad');
-    $('kc-new-user-go').disabled = true;
-    try {
-        await api('/api/kachat/accounts', { method: 'POST', body: { username } });
-        toast(`Made ${username}.`);
-        $('kc-new-user').value = '';
-        kcAccount = username.toLowerCase();
-    } catch (e) {
-        toast(e.message, 'bad');
-    }
-    $('kc-new-user-go').disabled = false;
-    loadKachat();
 });
 
 // Opening on the system this page is being read on saves a click.
@@ -5091,9 +4718,6 @@ function openJobStream() {
         // Anyone holding a button until this finished hears about it first --
         // before the early returns below, which are about the overlay.
         settleQueueJob(job);
-        // Before the early returns: a switch's job is a queued one, and the
-        // KaChat page shows what that job's first start set up.
-        loadKachat();
         if (job.queued) {
             peekEnded(job);
             loadServices().catch(() => {});
@@ -6187,7 +5811,6 @@ const RESTORE_WARNINGS = {
     nextcloud:
         'Nextcloud is unavailable for a few minutes. Users, shares, calendars, contacts and settings go back to how they were then. ' +
         'Your files stay as they are now, and Nextcloud checks every one of them afterwards.',
-    kachat: 'KaChat Nextcloud is unavailable for a few minutes. Its accounts, links and every file in it go back to how they were then.',
     jellyfin: 'Jellyfin stops for a minute. Users, watch history and libraries go back to how they were then.',
     mealplan:
         'Family Hub stops for a moment. The family, every event, chore, week, recipe and list, and its settings go back to how they were then. ' +

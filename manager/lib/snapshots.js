@@ -40,8 +40,8 @@ export const ROOT = 'Home Server backups';
  * left alone on a restore -- caches and downloads the app rebuilds by itself,
  * which would make every copy bigger and slower for nothing.
  *
- * The two Nextclouds' program files are not taken: the image puts them back
- * on every start. Their config, the apps installed from the app store, the
+ * Nextcloud's program files are not taken: the image puts them back
+ * on every start. Its config, the apps installed from the app store, the
  * theme, and the database are what an install cannot recreate.
  */
 export const SERVICES = [
@@ -54,16 +54,6 @@ export const SERVICES = [
         exclude: [],
         app: NEXTCLOUD_CONTAINER,
         db: 'quickstart-home-nextcloud-db',
-    },
-    {
-        key: 'kachat',
-        label: 'KaChat Nextcloud',
-        what: 'Database, settings, and every file KaChat and KaPay have backed up to it.',
-        volume: 'quickstart-home-kachat-data',
-        items: ['config', 'custom_apps', 'themes', 'data'],
-        exclude: ['data/appdata_*/preview', 'data/nextcloud.log'],
-        app: 'quickstart-home-kachat-nextcloud',
-        db: 'quickstart-home-kachat-db',
     },
     {
         key: 'jellyfin',
@@ -745,8 +735,8 @@ async function putBackFiles(onLine) {
 
 async function unpack(s, target, id, onLine) {
     // Whole-volume services lose everything but what the archive leaves out
-    // (caches, logs), then take the archive. The two Nextclouds lose only the
-    // folders the archive has, so their program files stay.
+    // (caches, logs), then take the archive. Nextcloud loses only the
+    // folders the archive has, so its program files stay.
     const whole = s.items.includes('.');
     const script = [
         'src="$b/$1/files.tar.gz"; printf "%s\\n" "$2" > /tmp/exclude; shift 2',
