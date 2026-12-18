@@ -223,6 +223,7 @@ function showApp() {
         document.querySelector('.nav-item.active .label')?.textContent ??
         document.querySelector('.sys-item.active .sys-label')?.textContent ??
         'Overview';
+    restorePlace();
     startPolling();
     loadApps();
     loadTunnel();
@@ -296,6 +297,7 @@ function selectTab(name) {
     }
     // On the drawer layout, picking a destination should get out of the way.
     if (MOBILE()) closeDrawer();
+    rememberPlace();
 }
 
 for (const item of document.querySelectorAll('.nav-item, .sys-item')) {
@@ -311,6 +313,7 @@ function selectSubtab(section, name) {
     for (const panel of section.querySelectorAll(':scope > .subtab')) {
         panel.classList.toggle('active', panel.id === `sub-${name}`);
     }
+    rememberPlace();
 }
 
 for (const button of document.querySelectorAll('.subtab-btn')) {
@@ -326,6 +329,31 @@ for (const button of document.querySelectorAll('[data-goto-subtab]')) {
 /** The sub-tab currently showing in a section, or null if it has none. */
 const activeSubtab = (tab) =>
     document.querySelector(`#tab-${tab} .subtab-btn.active`)?.dataset.subtab ?? null;
+
+// --- where you are survives a refresh ---
+
+/*
+ * The page and sub-tab showing are kept in the address, as #page or
+ * #page/sub-tab, so reloading comes back to the same place instead of the
+ * landing page. Replaced rather than pushed: Back still leaves the panel
+ * rather than stepping through every tab that was clicked.
+ */
+function rememberPlace() {
+    const tab = document.querySelector('.tab.active')?.id?.replace(/^tab-/, '');
+    if (!tab) return;
+    const sub = activeSubtab(tab);
+    const hash = `#${tab}${sub ? `/${sub}` : ''}`;
+    if (location.hash !== hash) history.replaceState(null, '', hash);
+}
+
+/** Opens the page and sub-tab named in the address, if they still exist. */
+function restorePlace() {
+    const [tab, sub] = decodeURIComponent(location.hash.slice(1)).split('/');
+    if (!tab || !document.getElementById(`tab-${tab}`)) return;
+    selectTab(tab);
+    // Clicked rather than selected, so a sub-tab that loads on arrival does.
+    if (sub) document.querySelector(`#tab-${tab} .subtab-btn[data-subtab="${CSS.escape(sub)}"]`)?.click();
+}
 
 // --- service switches in the sidebar ---
 
