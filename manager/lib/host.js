@@ -202,6 +202,45 @@ export async function tailscale({ force = false } = {}) {
 }
 
 /**
+ * How busy the processor is, as a percentage of all cores together.
+ *
+ * The kernel only counts time spent busy and idle since boot, so usage is the
+ * change between two readings. The Overview polls every few seconds, so each
+ * call compares against the last one; the first call, or one after a long gap,
+ * takes its own second reading a quarter of a second later. Like memory, these
+ * are the host's figures: /proc/stat is not namespaced.
+ */
+let cpuLast = null;
+
+function cpuTimes() {
+    let idle = 0;
+    let total = 0;
+    for (const { times } of os.cpus()) {
+        idle += times.idle;
+        total += times.user + times.nice + times.sys + times.idle + times.irq;
+    }
+    return { idle, total, at: Date.now() };
+}
+
+async function cpuUsage() {
+    let before = cpuLast;
+    if (!before || Date.now() - before.at > 60_000) {
+        before = cpuTimes();
+        await new Promise((resolve) => setTimeout(resolve, 250));
+    }
+    const now = cpuTimes();
+    cpuLast = now;
+    const total = now.total - before.total;
+    const busy = total - (now.idle - before.idle);
+    const cpus = os.cpus();
+    return {
+        percentUsed: total > 0 ? Math.min(100, Math.max(0, Math.round((busy / total) * 100))) : null,
+        cores: cpus.length,
+        model: (cpus[0]?.model || '').replace(/\s+/g, ' ').trim(),
+    };
+}
+
+/**
  * The whole Overview payload.
  *
  * Memory, load and uptime come from `os`, which inside a container still
@@ -209,7 +248,7 @@ export async function tailscale({ force = false } = {}) {
  * they are the machine's, which is what is wanted here.
  */
 export async function snapshot() {
-    const [disk, list, name] = await Promise.all([diskSpace(), containers(), hostname()]);
+    const [disk, list, name, cpu] = await Promise.all([diskSpace(), containers(), hostname(), cpuUsage()]);
     const total = os.totalmem();
     const free = os.freemem();
 
@@ -225,6 +264,7 @@ export async function snapshot() {
         uptime: Math.round(os.uptime()),
         loadAverage: os.loadavg().map((n) => Math.round(n * 100) / 100),
         memory: { total, free, used: total - free, percentUsed: Math.round(((total - free) / total) * 100) },
+        cpu,
         disk,
         containers: list,
     };

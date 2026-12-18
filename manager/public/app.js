@@ -1218,7 +1218,7 @@ function renderMeter(prefix, stats, label) {
     text.textContent = `${pct}%`;
     bar.style.width = `${pct}%`;
     bar.className = `meter-fill${pct >= 90 ? ' bad' : pct >= 75 ? ' warn' : ''}`;
-    detail.textContent = `${humanBytes(stats.free)} free of ${humanBytes(stats.total)}`;
+    detail.textContent = stats.detail ?? `${humanBytes(stats.free)} free of ${humanBytes(stats.total)}`;
 }
 
 // --- Overview: the Services card, folded behind its counts ---
@@ -1343,6 +1343,10 @@ async function refreshStatus() {
 
     renderMeter('ov-disk', h.disk, 'Disk usage');
     renderMeter('ov-mem', h.memory, 'Memory');
+    renderMeter('ov-cpu', h.cpu && {
+        percentUsed: h.cpu.percentUsed,
+        detail: [h.cpu.cores && `${h.cpu.cores} cores`, h.cpu.model].filter(Boolean).join(' · '),
+    }, 'Processor usage');
     renderContainers(h.containers);
 
     // The dot that is not an app: off until an account is connected, then
