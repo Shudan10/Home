@@ -10,7 +10,7 @@
  * for the keys to it.
  *
  * Both halves run in a throwaway container with the host's root mounted
- * read-only, like the drive list and the status probe in host.js:
+ * read-only, like the media folder check and the status probe in host.js:
  *
  *   reading  -- the local API on the daemon's socket, with curl. Nothing to
  *               install, and it answers even where the command is missing.

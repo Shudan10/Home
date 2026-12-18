@@ -2092,53 +2092,6 @@ main {
 .guide .perm-table { margin: 8px 0 6px; }
 .guide p { margin: 6px 0; }
 
-/* -------------------------------------------------------------- minecraft */
-
-/* Two cards stacked in one grid cell, spaced like the grid itself. */
-
-/* The two ways in, one per edition: what the game calls the field, then the
-   address to type into it. */
-.mc-join[hidden] { display: none; }
-.mc-join { display: grid; gap: 10px; margin-top: 12px; }
-.mc-join-row {
-    display: grid;
-    gap: 3px;
-    padding: 9px 11px;
-    background: var(--panel-2);
-    border: 1px solid var(--line);
-    border-radius: 8px;
-}
-.mc-join-row .muted { font-size: 13px; }
-.mc-join-row code { font-family: var(--mono); font-size: 14px; overflow-wrap: anywhere; user-select: all; }
-.mc-edition { font-weight: 600; }
-
-/* A player row: name, edition, then whatever can be done to them. The buttons
-   drop under the name when the card is narrow, rather than squeezing the name
-   into a column one letter wide. */
-#tab-minecraft .media-row { flex-wrap: wrap; }
-.mc-player { flex: 1 1 150px; min-width: 0; display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
-.mc-player strong { overflow-wrap: anywhere; font-weight: 550; }
-.mc-player .muted { font-size: 12.5px; }
-.mc-actions { display: flex; gap: 6px; flex-wrap: wrap; justify-content: flex-end; margin-left: auto; }
-#tab-minecraft button.mini { padding: 4px 10px; font-size: 13px; }
-
-/* Add rows: the edition picker stays its own size, the name takes the rest,
-   and the button goes onto a line of its own before the name box gets too
-   small to read what was typed. */
-.mc-add { align-items: center; }
-.mc-add input { flex: 1 1 140px; min-width: 0; margin: 0; }
-.mc-add select { flex: none; }
-
-.mc-log { height: min(56vh, 520px); }
-#mc-players-note { margin: 0 0 16px; }
-.mc-command-out[hidden] { display: none; }
-.mc-command-out { margin-top: 10px; max-height: 160px; }
-.mc-code { font-family: var(--mono); font-size: 15px; font-weight: 650; letter-spacing: 0.04em; user-select: all; }
-.mc-consoles-actions { align-items: center; }
-#mc-world-progress[hidden] { display: none; }
-#mc-world-progress { margin-top: 12px; }
-#mc-world-file { padding: 6px; }
-
 /* -------------------------------------------------------------- tailscale */
 
 .row-link { align-self: center; font-size: 13.5px; }
@@ -2193,61 +2146,6 @@ button.copy-btn { padding: 2px 9px; font-size: 12px; flex: none; margin-left: 6p
 .ts-os-pick { margin: 14px 0 4px; }
 .ts-os[hidden] { display: none; }
 
-
-/* ------------------------------------------------------------- backups --- */
-
-/* One row per app: its switch, what it copies, how the last copy went. */
-.snap-list { display: grid; gap: 0; margin-top: 14px; border-top: 1px solid var(--line); }
-.snap-row {
-    display: grid;
-    grid-template-columns: minmax(0, 1fr) auto;
-    grid-template-areas: "name action" "what what" "mirror mirror" "status status" "pick pick";
-    gap: 2px 12px;
-    align-items: center;
-    padding: 12px 0;
-    border-bottom: 1px solid var(--line);
-}
-.snap-row > label { grid-area: name; }
-.snap-row > .hint { grid-area: what; margin: 2px 0 0 26px; }
-.snap-row > .snap-status { grid-area: status; margin-left: 26px; font-size: 13px; }
-.snap-row > button { grid-area: action; }
-.snap-row.absent, .app-update-row.absent { opacity: 0.55; }
-.ok-text { color: var(--ok); }
-.bad-text { color: var(--warn); }
-
-.restore-list { display: grid; grid-template-columns: repeat(auto-fill, minmax(320px, 1fr)); gap: 16px; }
-.restore-copies { list-style: none; margin: 0; padding: 0; }
-.restore-copy {
-    display: grid;
-    grid-template-columns: minmax(0, 1fr) auto;
-    gap: 0 12px;
-    align-items: center;
-    padding: 8px 0;
-    border-bottom: 1px solid var(--line);
-}
-.restore-copy .restore-when { font-weight: 600; }
-.restore-copy .muted { grid-column: 1; font-size: 13px; }
-.restore-copy button { grid-column: 2; grid-row: 1 / span 2; }
-.restore-options { display: grid; gap: 8px; margin-top: 12px; }
-.restore-options label.check { align-items: flex-start; font-size: 13px; color: var(--muted); }
-.restore-options label.check input { margin-top: 2px; }
-
-@media (max-width: 860px) {
-    .restore-list { grid-template-columns: 1fr; }
-}
-#tab-backups button.mini { padding: 5px 12px; font-size: 13px; }
-/* Its own row: it is also a .hint, which would otherwise put it on top of the description. */
-.snap-row > .snap-mirror { grid-area: mirror; margin: 6px 0 4px 26px; }
-.snap-logs ul { margin: 6px 0 0; padding-left: 18px; }
-/* The files mirror's folder picker. */
-.snap-row > .mirror-pick { grid-area: pick; margin: 8px 0 0 26px; }
-.mirror-pick > summary { cursor: pointer; color: var(--accent, inherit); font-size: 13px; }
-.mirror-folders { margin-top: 8px; display: grid; gap: 12px; }
-.mirror-group { display: grid; gap: 2px; padding: 8px 10px; border: 1px solid var(--line); border-radius: 8px; }
-.mirror-head { margin-bottom: 4px; }
-.mirror-folders label.mirror-item { display: grid; grid-template-columns: auto minmax(0, 1fr) auto; gap: 8px; align-items: center; padding-left: 22px; font-size: 13px; }
-.mirror-folders label.mirror-item > span:nth-of-type(1) { overflow-wrap: anywhere; }
-
 /* Global settings, Update the apps: one row per app. */
 .app-updates { display: grid; margin-top: 14px; border-top: 1px solid var(--line); }
 .app-update-row {
@@ -2260,7 +2158,7 @@ button.copy-btn { padding: 2px 9px; font-size: 12px; flex: none; margin-left: 6p
 }
 .app-update-row .status-line { margin: 0; }
 .app-update-row .row { margin: 0; flex-wrap: nowrap; }
+.app-update-row.absent { opacity: 0.55; }
 @media (max-width: 860px) {
     .app-update-row { grid-template-columns: 1fr; }
 }
-.snap-logs li { margin: 2px 0; }

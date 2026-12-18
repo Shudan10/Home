@@ -60,8 +60,7 @@ class JobRunner extends EventEmitter {
         const asked = requestContext.getStore();
         const queued = asked?.queued === true;
         // Some jobs have to run to the end once they start -- uninstalling is
-        // the one that matters, and restoring an app from a backup. They can
-        // still be dropped while they wait.
+        // the one that matters. They can still be dropped while they wait.
         const noCancel = asked?.noCancel === true || mustFinish === true;
         if (queued && asked.title) name = asked.title;
 
@@ -71,11 +70,8 @@ class JobRunner extends EventEmitter {
          * says so, with a key that names the whole of what was asked for.
          *
          * This used to merge on the job's name, and a name is a label, not an
-         * intent. Two worlds uploaded back to back were both "Add a Minecraft
-         * world", so the second replaced the first: one world was never
-         * imported and its upload sat in the temp folder. Two names published
-         * for Nextcloud were both "Publishing Nextcloud", and only the second
-         * was ever made. Only a caller knows when a repeat is truly the same
+         * intent. Two names published for Nextcloud were both "Publishing
+         * Nextcloud", and only the second was ever made. Only a caller knows when a repeat is truly the same
          * request -- a settings apply that reads the saved settings when it
          * runs, a start asked for twice -- so only a caller can say.
          *
@@ -289,15 +285,3 @@ class JobRunner extends EventEmitter {
 }
 
 export const jobs = new JobRunner();
-
-/**
- * Whether the job the calling code is running in has been asked to stop.
- *
- * Cancelling kills the processes running at that moment, which ends the step
- * in progress. A job made of several steps -- backing up one app after
- * another -- asks this between them, or it would carry on with the next.
- */
-export function cancelRequested() {
-    const id = jobContext.getStore()?.id;
-    return Boolean(id && jobs.current?.id === id && jobs.current.cancelled);
-}

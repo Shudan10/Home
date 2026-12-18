@@ -8,7 +8,7 @@ export const DEFAULT_MANAGER_CONFIG = {
     updates: { lastCheckedAt: null, latestKnown: null, autoCheck: true },
     // The Cloudflare tunnel every published app goes through. The two tokens
     // are not here: they live in the stack's .env, which only this panel can
-    // read, rather than in a JSON file that a backup copies around.
+    // read, rather than in a JSON file that gets copied around.
     tunnel: {
         // Picked once and kept through a disconnect, so the tunnel this install
         // makes in Cloudflare is the one it finds again on reconnecting, and a

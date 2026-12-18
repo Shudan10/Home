@@ -440,7 +440,6 @@ const CONTAINERS = [
     'quickstart-home-nextcloud-imaginary',
     'quickstart-home-jellyfin',
     'quickstart-home-mealplan',
-    'quickstart-home-minecraft',
     // From before the tunnel; gone on most installs, harmless when it is.
     'quickstart-home-proxy',
     // The panel's other helpers. They remove themselves when they finish, so
@@ -470,7 +469,6 @@ const VOLUMES = [
     'quickstart-home-jellyfin-config',
     'quickstart-home-jellyfin-cache',
     'quickstart-home-mealplan-data',
-    'quickstart-home-minecraft-data',
     'quickstart-home-mullvad-tailscale',
 ];
 
@@ -523,7 +521,6 @@ function baseImages() {
         // The base the Nextcloud image is built FROM (the NEXTCLOUD_TAG build arg).
         `nextcloud:${envTag(env, 'NEXTCLOUD_TAG', 'stable')}`,
         `jellyfin/jellyfin:${envTag(env, 'JELLYFIN_VERSION', 'latest')}`,
-        `itzg/minecraft-server:${envTag(env, 'MINECRAFT_IMAGE_VERSION', 'latest')}`,
         // From older versions, so an upgraded install is cleaned up too: the
         // nginx proxy and its certbot from before the tunnel, and the unpinned
         // image this teardown used to run in.

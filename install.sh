@@ -471,7 +471,7 @@ OBSOLETE_ENV_KEYS="HTTP_PORT HTTPS_PORT"
 # Sets KEY=VALUE pairs in .env and leaves every other line exactly as it was.
 #
 # The file is not the installer's alone. The panel writes the Nextcloud
-# passwords, the Cloudflare and Mullvad tokens, the Minecraft settings and the
+# passwords, the Cloudflare and Mullvad tokens, the app settings and the
 # rest into it, and the old version of this rewrote it from a heredoc of the
 # seven keys it knew -- so re-running the installer to change a port quietly
 # deleted the database password of a Nextcloud that was still using it.

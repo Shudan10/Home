@@ -16,9 +16,6 @@ export const ENV_FILE = path.join(STACK_LOCAL, '.env');
 
 export const MANAGER_CONFIG_FILE = path.join(CONF_DIR, 'manager.json');
 
-// The host-side equivalents, for `docker run -v` and compose `-f`.
-export const hostPath = (...parts) => path.posix.join(STACK_HOST.replace(/\\/g, '/'), ...parts);
-
 export function ensureDirs() {
     fs.mkdirSync(CONF_DIR, { recursive: true });
 }

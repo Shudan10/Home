@@ -10,8 +10,8 @@ curl -fsSL https://raw.githubusercontent.com/Shudan10/Home/main/install.sh | bas
 It installs Docker if it is missing, sets up the control panel, prints a
 password, and stops. Nothing else is installed until you ask for it.
 
-Today it carries **Nextcloud**, **Jellyfin**, **Family Hub** (the family board that grew out of Meal Plan) and a **Minecraft**
-server, and puts the web apps on your own domain through a **Cloudflare Tunnel**.
+Today it carries **Nextcloud**, **Jellyfin** and **Family Hub** (the family board that grew out of Meal Plan),
+and puts them on your own domain through a **Cloudflare Tunnel**.
 More apps will be added.
 
 ---
@@ -41,26 +41,6 @@ Docker's own response to a path that is not there is to create an empty one and
 mount that, which turns a typo into an empty library and a stray root-owned
 directory. If the machine has a GPU, one checkbox hands it over for transcoding.
 
-**Minecraft** — one world that Java Edition and Bedrock Edition (phones,
-tablets, Windows, consoles) join together. It is a Paper server with Geyser and
-Floodgate, so Bedrock players sign in with their Xbox account and need no Java
-one. The panel holds the settings worth having (game mode, difficulty, PvP,
-memory, version, world seed) and manages who can play: an allow list,
-operators, bans and kicks, by Java name or Bedrock gamertag, whether or not the
-server is running. Add your own Java Edition worlds by uploading them or from a
-folder on this machine, and switch between them under Worlds; the one you leave
-is kept. The Log tab shows what the server says and takes commands. Paper and
-Geyser are fetched fresh on every start, so a restart is also the update.
-
-Xbox, PlayStation and Switch have no Add Server button, so one switch under
-Settings adds [MCXboxBroadcast](https://github.com/MCXboxBroadcast/Broadcaster):
-the server signs in to a Microsoft account of its own (use a spare one, with an
-Xbox profile made at xbox.com first), and
-anyone who adds that account as a friend sees the server under Minecraft's
-Friends tab and joins from there. Joins are relayed through Xbox Live, so this
-needs no port forwarding. The panel shows the sign-in code and, once it has
-worked, the gamertag to give console players.
-
 **Tunnel and domains** — your apps on a domain you own, like
 `meals.yourdomain.com`, through a Cloudflare Tunnel. A small connector on this
 machine dials out to Cloudflare and visitors come back in through it, so there
@@ -74,8 +54,7 @@ way, by its address and port.
 **Tailscale** — if this machine is on a tailnet, the panel notices and lists
 an "over Tailscale" address for every app next to the home-network and public
 ones, using the machine's MagicDNS name. It also adds that name to Nextcloud's
-trusted domains, which would otherwise turn it away. Minecraft gets Tailscale
-join addresses too, so friends on your tailnet can play with no port forwarding.
+trusted domains, which would otherwise turn it away.
 The Tailscale page under Network shows this machine's status and every device
 on the tailnet, walks through installing Tailscale on Windows, macOS, iPhone,
 Android and Linux, and turns on HTTPS addresses for the apps with
@@ -104,32 +83,6 @@ IPv6 goes through Mullvad too; on a host where it cannot be routed that way,
 devices get IPv4 only and their IPv6 is refused at once rather than sent out
 the home connection. The `net.ipv6` settings it runs with need IPv6 enabled in
 the host's kernel (see the comment on the service in `docker-compose.yml`).
-
-**Backups** — one page, in the top bar, for everything worth keeping, all on one
-drive plugged into the machine. Each app's own data (Nextcloud's database
-and settings, Jellyfin's users and watch history, Meal Plan,
-the Minecraft worlds, and the panel's own `.env` and `conf/`) is copied as a
-dated archive every night at 3 AM, in the machine's timezone, and the last few
-are kept (three unless changed) in `Home Server backups/` on the drive.
-Lowering that number lists the copies it would remove and asks first; at 0 no
-dated copies are made or kept, and only Nextcloud's files are mirrored.
-Nextcloud has two rows, each switched on or off by itself: its database and
-settings (dated copies, like the other apps), and its files (the mirror). The
-files row's "Choose what is mirrored" lists each user's folders, their old
-versions and trash, and Nextcloud's own working files, with sizes; anything
-unticked is left on the drive as it is, neither updated nor removed.
-Nextcloud's files are mirrored in the same run, straight after its database,
-as an ordinary folder kept exactly in step with what Nextcloud has on the
-machine: only what changed is copied, and what is no longer in Nextcloud is
-removed from it. More than 250 removals in one night are held on the Backups
-page for confirmation instead, since that many at once usually means
-something went wrong rather than that someone deleted them. Office lock
-files like `~lock.*#` are left out. Nothing runs during the day. Each backup
-and restore keeps its whole log in `logs/backups/` in the install directory. The Restore tab lists what is on the drive and puts any copy back from
-the panel: it saves the app as it is first, so a restore can be undone the same
-way, then stops the app, replaces its data and starts it again. Nextcloud can
-also have files missing from it copied back from the drive. The panel-settings
-copy holds passwords, so anyone with the drive can read them.
 
 ## Installing
 
@@ -204,12 +157,6 @@ or builds the image and creates the containers, then leaves them **stopped**.
 The switch in the sidebar is what starts things, and stopping keeps everything —
 the container, the data, and the image. Throwing something away is its own tab,
 and it says what it will delete.
-
-For Minecraft, accept Mojang's EULA under its Settings tab first; the server
-will not start without it. People on your network join with the address on its
-Overview. To let friends elsewhere in, forward TCP 25565 and UDP 19132 on your
-router to this machine (the tunnel carries web pages, not games), and turn on
-**Only players on this list can join** before you do.
 
 For Jellyfin, add your media folders under Settings before starting it, or it
 will come up with an empty library. Give the paths as *this* machine sees them

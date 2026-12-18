@@ -156,7 +156,7 @@ async function probeLanAddress() {
  * knows the machine's MagicDNS name, and the name is the address worth
  * showing -- it stays the same if the 100.x address ever changes. Read from a
  * throwaway container with the host's root mounted read-only, the same way
- * the drive list is read; the socket is under /run, because on the host
+ * the media folders are checked; the socket is under /run, because on the host
  * /var/run is a symlink to /run and inside the container that link points at
  * the container's own /run instead.
  *

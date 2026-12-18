@@ -108,10 +108,6 @@ let lastRepairAt = 0;
 
 /**
  * Watches for a drive that came back and restarts Jellyfin when one has.
- *
- * Deliberately not tied to the backup schedule: that one is off by default and
- * is about copying files, while this is about a library that silently reads as
- * empty whether or not anything is being backed up.
  */
 export function watch(log = () => {}, isBusy = () => false) {
     if (timer) clearInterval(timer);

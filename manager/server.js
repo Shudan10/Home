@@ -11,8 +11,6 @@ import { COMPOSE_FILE, CONF_DIR, ensureDirs, STACK_HOST } from './lib/paths.js';
 import { loadManagerConfig, readEnvFile, saveManagerConfig, updateEnvFile } from './lib/store.js';
 import * as dockerctl from './lib/dockerctl.js';
 import * as apps from './lib/apps.js';
-import * as backup from './lib/backup.js';
-import * as snapshots from './lib/snapshots.js';
 import * as mountwatch from './lib/mountwatch.js';
 import * as host from './lib/host.js';
 import * as selfservice from './lib/selfservice.js';
@@ -20,7 +18,6 @@ import * as tunnel from './lib/tunnel.js';
 import * as tailscale from './lib/tailscale.js';
 import * as mullvad from './lib/mullvad.js';
 import * as lifecycle from './lib/lifecycle.js';
-import * as minecraft from './lib/minecraft.js';
 import * as updates from './lib/updates.js';
 import { jobs, requestContext } from './lib/jobs.js';
 import {
@@ -155,7 +152,7 @@ const managerBind = () => (readEnvFile().MANAGER_BIND || '0.0.0.0').trim();
 const isLoopbackBind = () => ['127.0.0.1', '::1', 'localhost'].includes(managerBind());
 
 // The services built from a Dockerfile. The rest are stock images (databases,
-// cache, previews, Jellyfin, Minecraft) with nothing to build, and asking
+// cache, previews, Jellyfin) with nothing to build, and asking
 // compose to build them is an error rather than a no-op.
 //
 // This went missing in the move to the tunnel while both of its uses stayed,
@@ -342,32 +339,6 @@ async function applyAppConfig(name, onLine = () => {}) {
         onLine(`${app.label} disabled - removing its containers.`);
         await dockerctl.compose(['rm', '-sf', ...app.services], { onLine, profile: app.profile, timeoutMs: 10 * 60_000 });
         return { enabled: false };
-    }
-
-    /*
-     * Minecraft's settings are saved, not started. Applying them recreates the
-     * container, which is a restart that puts everybody out of the game -- fine
-     * when it is running and they asked, and wrong when it is off: changing the
-     * difficulty is not a request to switch the server on. A stopped one picks
-     * the new settings up when its switch next starts it, which recreates it.
-     */
-    if (name === 'minecraft') {
-        if (!(await dockerctl.containerState(app.container)).running) {
-            onLine('Saved. Minecraft is stopped, so it uses these the next time it starts.');
-            return { enabled: true };
-        }
-        onLine('Restarting Minecraft with the new settings. Players are disconnected for about a minute.');
-        await minecraft.syncConsoleBridge(settings.consoles, onLine);
-        // Forced: the console bridge is a file in the world volume, not part of
-        // the container's configuration, so switching only it on or off would
-        // otherwise leave compose with nothing to recreate.
-        await dockerctl.compose(['up', '-d', '--no-deps', '--force-recreate', ...app.services], {
-            onLine,
-            profile: app.profile,
-            timeoutMs: 10 * 60_000,
-        });
-        onLine('Minecraft is starting with the new settings.');
-        return { enabled: true };
     }
 
     // Turning the GPU on in Jellyfin's own settings, the first time the box is
@@ -773,140 +744,6 @@ route('GET', /^\/api\/logs\/stream-all$/, async (req, res) => {
 
 // --------------------------------------------------------------------- jobs --
 
-// -------------------------------------------------------------------- backup --
-
-/**
- * What can be backed up to, and how the last attempt went.
- *
- * The drive list is discovered rather than typed: a path is easy to get subtly
- * wrong, and a wrong one here does not fail -- Docker creates a bind mount
- * source that is missing, so a typo backs up onto the internal disk and reports
- * success.
- */
-route('GET', /^\/api\/backup$/, async (req, res, match, url) => {
-    // ?drives=0 skips the look for drives, which starts a container: a page
-    // that only needs the settings and the last result should not pay for it.
-    const drives = url.searchParams.get('drives') === '0' ? null : await backup.listDestinations();
-    // The folders come from Nextcloud's shared folders, so the page shows what
-    // will be copied rather than asking for it a second time.
-    sendJson(res, 200, { config: backup.loadBackupConfig(), drives, sources: backup.backupSources() });
-});
-
-/** What the files mirror can leave out, read from the machine. A container, and du over every file. */
-route('GET', /^\/api\/backup\/folders$/, async (req, res) => {
-    try {
-        sendJson(res, 200, { sources: await backup.listFolders(), excluded: backup.loadBackupConfig().excluded ?? [] });
-    } catch (err) {
-        sendJson(res, 200, { sources: [], error: err.message });
-    }
-});
-
-route('PUT', /^\/api\/backup$/, async (req, res) => {
-    const body = await readBody(req);
-    const { cfg, errors } = backup.validateBackupConfig(body ?? {});
-    if (errors.length) return fail(res, 400, errors[0], { details: errors });
-
-    // Preserved: these describe what happened, not what was asked for, and a
-    // save should not erase the record of the last run.
-    const prev = backup.loadBackupConfig();
-    const saved = backup.saveBackupConfig({
-        ...cfg,
-        lastRunAt: prev.lastRunAt,
-        lastResult: prev.lastResult,
-        lastOk: prev.lastOk,
-        lastSkipped: prev.lastSkipped,
-    });
-    sendJson(res, 200, { ok: true, config: saved });
-});
-
-// ----------------------------------------------------------- app backups --
-
-/*
- * The Backups page's other half: dated copies of each app's own data, made
- * nightly, and putting one back. See lib/snapshots.js.
- */
-route('GET', /^\/api\/snapshots$/, async (req, res) => {
-    sendJson(res, 200, await snapshots.status());
-});
-
-/** What is on the drive. Read from the drive, which takes a container. */
-route('GET', /^\/api\/snapshots\/copies$/, async (req, res) => {
-    try {
-        sendJson(res, 200, { copies: await snapshots.listCopies() });
-    } catch (err) {
-        sendJson(res, 200, { copies: {}, error: err.message });
-    }
-});
-
-/** One backup or restore log, as text. Names are checked against the folder's own pattern. */
-route('GET', /^\/api\/snapshots\/logs\/([^/]+)$/, async (req, res, match) => {
-    const text = snapshots.readLog(decodeURIComponent(match[1]));
-    if (text === null) return fail(res, 404, 'There is no such log.');
-    res.writeHead(200, {
-        'Content-Type': 'text/plain; charset=utf-8',
-        'Cache-Control': 'no-store',
-        'X-Content-Type-Options': 'nosniff',
-    });
-    res.end(text);
-});
-
-route('PUT', /^\/api\/snapshots$/, async (req, res) => {
-    const { cfg, errors } = snapshots.validateSnapshotConfig((await readBody(req)) ?? {});
-    if (errors.length) return fail(res, 400, errors[0], { details: errors });
-    if (cfg.enabled && !backup.loadBackupConfig().destination) {
-        return fail(res, 400, 'Pick a drive to back up to first.');
-    }
-    snapshots.saveSnapshotConfig(cfg);
-    sendJson(res, 200, { ok: true, ...(await snapshots.status()) });
-});
-
-route('POST', /^\/api\/snapshots\/run$/, async (req, res) => {
-    const body = (await readBody(req)) ?? {};
-    const only = body.service ? String(body.service) : null;
-    if (only && only !== snapshots.FILES_KEY && !snapshots.serviceFor(only)) return fail(res, 404, 'There is no such app to back up.');
-    // Lets a mirror remove more than MAX_DELETES files this once: the button
-    // the page shows after a run held them back. Nextcloud's files only.
-    const allowDeletes = body.allowDeletes === true && only === snapshots.FILES_KEY;
-    const job = enqueueSnapshots({ kind: 'manual', only, allowDeletes });
-    sendJson(res, 202, { ok: true, jobId: job.id });
-});
-
-// After the kept number is lowered: the page has already listed what goes.
-route('POST', /^\/api\/snapshots\/remove-extra$/, async (req, res) => {
-    const job = jobs.start('Remove older backup copies', (onLine) => snapshots.removeExtraCopies({ onLine }), {
-        key: 'snapshots:remove-extra',
-    });
-    sendJson(res, 202, { ok: true, jobId: job.id });
-});
-
-route('POST', /^\/api\/snapshots\/restore$/, async (req, res) => {
-    const body = (await readBody(req)) ?? {};
-    const id = String(body.id ?? '');
-    const service = snapshots.serviceFor(id.split('/')[0]);
-    if (!service) return fail(res, 400, 'That is not a backup this panel made.');
-    const job = jobs.start(`Restore ${service.label}`, (onLine) =>
-        snapshots.restore({
-            id,
-            putBack: Boolean(body.putBack),
-            saveFirst: body.saveFirst !== false,
-            onLine,
-            restartPanel: () => selfservice.restartManager(),
-        }),
-    // Keeps Nextcloud's cron and the other timers off the app while it is
-    // stopped and being put back. Not cancellable: stopped half way, an app
-    // would be left with part of its data replaced and part not.
-    { app: service.key, noCancel: true });
-    sendJson(res, 202, { ok: true, jobId: job.id });
-});
-
-// Keyed, so the nightly run asked for while a manual one waits is the same run.
-function enqueueSnapshots({ kind, only = null, allowDeletes = false }) {
-    const name = only === snapshots.FILES_KEY ? "Mirror Nextcloud's files" : only ? `Back up ${snapshots.serviceFor(only).label}` : 'Back up app data';
-    return jobs.start(name, (onLine) => snapshots.backUp({ kind, only, allowDeletes, onLine }), {
-        key: `snapshots:${only ?? 'all'}`,
-    });
-}
-
 route('GET', /^\/api\/jobs\/stream$/, async (req, res) => {
     const { send, onClose } = sse(req, res);
     const snapshot = jobs.snapshot();
@@ -1003,8 +840,6 @@ async function portsInUse() {
     for (const name of ['nextcloud', 'jellyfin', 'mealplan']) {
         if (cfg[name].publish?.web) add(cfg[name].hostPort, apps.APPS[name].label);
     }
-    add(cfg.minecraft.javaPort, 'Minecraft (Java Edition)');
-    add(cfg.minecraft.bedrockPort, 'Minecraft (Bedrock Edition)');
 
     for (const c of dockerctl.STACK_CONTAINERS) {
         if (c.name === dockerctl.MANAGER_CONTAINER) continue;
@@ -1092,7 +927,7 @@ route('GET', /^\/api\/apps$/, async (req, res) => {
     sendJson(res, 200, { config: cfg, apps: state });
 });
 
-route('PUT', /^\/api\/apps\/(nextcloud|jellyfin|mealplan|minecraft)$/, async (req, res, match) => {
+route('PUT', /^\/api\/apps\/(nextcloud|jellyfin|mealplan)$/, async (req, res, match) => {
     const name = match[1];
     const body = await readBody(req);
 
@@ -1106,12 +941,8 @@ route('PUT', /^\/api\/apps\/(nextcloud|jellyfin|mealplan|minecraft)$/, async (re
     const { cfg, errors } = apps.validateAppsConfig(merged, { lockedAdminUser });
     if (errors.length) return fail(res, 400, 'The configuration has problems.', { details: errors });
 
-    // Minecraft's apply only starts a server that is already running, so its
-    // blockers -- the licence -- only matter then. Otherwise the box could not
-    // be ticked and saved along with everything else on the same page.
     const blockers = apps.appBlockers(name, cfg);
-    const starting = name !== 'minecraft' || (await dockerctl.containerState(apps.APPS.minecraft.container)).running;
-    if (blockers.length && starting) {
+    if (blockers.length) {
         return fail(res, 409, `${apps.APPS[name].label} cannot start yet.`, { details: blockers });
     }
 
@@ -1146,7 +977,7 @@ route('PUT', /^\/api\/apps\/(nextcloud|jellyfin|mealplan|minecraft)$/, async (re
     }
 
     apps.saveAppsConfig(cfg);
-    const verb = name === 'minecraft' ? 'Apply settings to' : cfg[name].enabled ? 'Start' : 'Stop';
+    const verb = cfg[name].enabled ? 'Start' : 'Stop';
     // Keyed, so saving twice while the first is still waiting is one apply:
     // the job reads the saved settings when it runs, so the second save is
     // already in it and running it twice would only do the same work again.
@@ -1242,7 +1073,7 @@ route('POST', /^\/api\/apps\/mealplan\/password$/, async (req, res) => {
     sendJson(res, 202, { ok: true, jobId: job.id, restarting: true });
 });
 
-route('GET', /^\/api\/apps\/(nextcloud|jellyfin|mealplan|minecraft)\/check$/, async (req, res, match) => {
+route('GET', /^\/api\/apps\/(nextcloud|jellyfin|mealplan)\/check$/, async (req, res, match) => {
     try {
         sendJson(res, 200, await updates.checkApp(match[1]));
     } catch (err) {
@@ -1250,7 +1081,7 @@ route('GET', /^\/api\/apps\/(nextcloud|jellyfin|mealplan|minecraft)\/check$/, as
     }
 });
 
-route('POST', /^\/api\/apps\/(nextcloud|jellyfin|mealplan|minecraft)\/update$/, async (req, res, match) => {
+route('POST', /^\/api\/apps\/(nextcloud|jellyfin|mealplan)\/update$/, async (req, res, match) => {
     const name = match[1];
     if (!apps.loadAppsConfig()[name].enabled) return fail(res, 409, `${apps.APPS[name].label} is switched off.`);
 
@@ -1262,8 +1093,6 @@ route('POST', /^\/api\/apps\/(nextcloud|jellyfin|mealplan|minecraft)\/update$/, 
     // whatever version they were first installed with, for good.
     const stock = app.services.filter((sv) => !BUILDABLE_SERVICES.has(sv));
     const job = jobs.start(`Update ${app.label}`, async (onLine) => {
-        // Read when the job runs, not when it was asked for.
-        const cfg = apps.loadAppsConfig();
         if (name === 'nextcloud') {
             // One major version at a time; see nextcloudTagFor.
             const { tag } = await apps.nextcloudTagFor(dockerctl.docker, onLine);
@@ -1300,7 +1129,6 @@ route('POST', /^\/api\/apps\/(nextcloud|jellyfin|mealplan|minecraft)\/update$/, 
         // The new image is in place either way; what was stopped stays stopped
         // and comes up on it whenever somebody starts it.
         if ((await lifecycle.status(name))?.running) {
-            if (name === 'minecraft') await minecraft.syncConsoleBridge(cfg.minecraft.consoles, onLine);
             await dockerctl.compose(['up', '-d', '--no-deps', '--force-recreate', ...app.services], {
                 onLine,
                 profile: app.profile,
@@ -1338,7 +1166,7 @@ route('POST', /^\/api\/apps\/(nextcloud|jellyfin|mealplan|minecraft)\/update$/, 
     sendJson(res, 202, { ok: true, jobId: job.id });
 });
 
-route('POST', /^\/api\/apps\/(nextcloud|jellyfin|mealplan|minecraft)\/(start|stop|restart)$/, async (req, res, match) => {
+route('POST', /^\/api\/apps\/(nextcloud|jellyfin|mealplan)\/(start|stop|restart)$/, async (req, res, match) => {
     const [, name, action] = match;
     const app = apps.APPS[name];
     if (action !== 'stop' && apps.appBlockers(name).length) {
@@ -1350,168 +1178,11 @@ route('POST', /^\/api\/apps\/(nextcloud|jellyfin|mealplan|minecraft)\/(start|sto
                 onLine(`Could not switch Jellyfin's transcoding to the GPU: ${err.message}`);
             });
         }
-        // A Minecraft restart is a recreate, because `restart` brings back the
-        // container as it was created -- with the settings it had then, not
-        // the ones saved since. It is also how Paper and Geyser get updated:
-        // both are downloaded fresh as the server starts.
-        const verb =
-            action === 'start'
-                ? ['up', '-d']
-                : name === 'minecraft' && action === 'restart'
-                  ? ['up', '-d', '--no-deps', '--force-recreate']
-                  : [action];
-        if (name === 'minecraft' && action !== 'stop') {
-            await minecraft.syncConsoleBridge(apps.loadAppsConfig().minecraft.consoles, onLine);
-        }
+        const verb = action === 'start' ? ['up', '-d'] : [action];
         await dockerctl.compose([...verb, ...app.services], { onLine, profile: app.profile, timeoutMs: 10 * 60_000 });
         if (name === 'nextcloud' && action !== 'stop') await reconcileNextcloud(onLine);
     }, { key: `power:${name}:${action}`, app: name });
     sendJson(res, 202, { ok: true, jobId: job.id });
-});
-
-// ---------------------------------------------------------------- minecraft --
-
-/*
- * Who is on, who may join, who runs the server and who is banned. Answered on
- * the spot rather than queued: each is one console command or one small file,
- * and a queue entry for "let Sam in" would be more ceremony than the change.
- * lib/minecraft.js has why the server's own files are the record.
- */
-route('GET', /^\/api\/apps\/minecraft\/players$/, async (req, res) => sendJson(res, 200, await minecraft.snapshot()));
-
-route('POST', /^\/api\/apps\/minecraft\/players$/, async (req, res) => {
-    const body = await readBody(req);
-    try {
-        const message = await minecraft.act(body ?? {}, apps.loadAppsConfig());
-        sendJson(res, 200, { ok: true, message });
-    } catch (err) {
-        fail(res, err.status ?? 500, err.message);
-    }
-});
-
-route('POST', /^\/api\/apps\/minecraft\/command$/, async (req, res) => {
-    const body = await readBody(req);
-    try {
-        sendJson(res, 200, { ok: true, output: await minecraft.command(body.command) });
-    } catch (err) {
-        fail(res, err.status ?? 500, err.message);
-    }
-});
-
-/*
- * Xbox, PlayStation and Switch: whether the bridge is signed in, and the code
- * to sign it in with when it is not. lib/minecraft.js has how it works.
- */
-route('GET', /^\/api\/apps\/minecraft\/consoles$/, async (req, res) =>
-    sendJson(res, 200, await minecraft.consoleStatus(apps.loadAppsConfig())));
-
-/** Signs the bridge out, so the next start asks for an account again. */
-route('POST', /^\/api\/apps\/minecraft\/consoles\/reset$/, async (req, res) => {
-    try {
-        await minecraft.resetConsoleAccount();
-    } catch (err) {
-        return fail(res, err.status ?? 500, err.message);
-    }
-    const app = apps.APPS.minecraft;
-    if (!(await dockerctl.containerState(app.container)).running) return sendJson(res, 200, { ok: true, restarting: false });
-    const job = jobs.start('Restart Minecraft to sign in again', async (onLine) => {
-        await minecraft.syncConsoleBridge(apps.loadAppsConfig().minecraft.consoles, onLine);
-        await dockerctl.compose(['up', '-d', '--no-deps', '--force-recreate', ...app.services], {
-            onLine,
-            profile: app.profile,
-            timeoutMs: 10 * 60_000,
-        });
-    }, { key: 'minecraft-console-reset', app: 'minecraft' });
-    sendJson(res, 202, { ok: true, restarting: true, jobId: job.id });
-});
-
-/*
- * The worlds in the server's volume. Adding one is a job, since a world can be
- * gigabytes, and it only ever adds: nothing here can overwrite or delete one.
- */
-route('GET', /^\/api\/apps\/minecraft\/worlds$/, async (req, res) => {
-    try {
-        sendJson(res, 200, await minecraft.listWorlds(apps.loadAppsConfig()));
-    } catch (err) {
-        fail(res, err.status ?? 500, err.message);
-    }
-});
-
-// Before readBody on purpose: the body is the file, and it is not JSON.
-route('POST', /^\/api\/apps\/minecraft\/worlds\/upload$/, async (req, res, match, url) => {
-    let saved;
-    try {
-        saved = await minecraft.saveUpload(req);
-    } catch (err) {
-        if (res.destroyed) return;
-        return fail(res, err.status ?? 500, err.message);
-    }
-    const suggestedName = url.searchParams.get('filename') ?? '';
-    const job = jobs.start('Add a Minecraft world', async (onLine) => {
-        try {
-            return await minecraft.importWorld({ source: saved.source, suggestedName, onLine });
-        } finally {
-            fs.rmSync(saved.file, { force: true });
-        }
-    });
-    sendJson(res, 202, { ok: true, jobId: job.id });
-});
-
-route('POST', /^\/api\/apps\/minecraft\/worlds\/import$/, async (req, res) => {
-    const body = await readBody(req);
-    let source;
-    try {
-        source = minecraft.checkImportPath(body.path);
-    } catch (err) {
-        return fail(res, err.status ?? 400, err.message);
-    }
-    const job = jobs.start('Add a Minecraft world', async (onLine) =>
-        minecraft.importWorld({ source, suggestedName: source, onLine }));
-    sendJson(res, 202, { ok: true, jobId: job.id });
-});
-
-route('POST', /^\/api\/apps\/minecraft\/worlds\/switch$/, async (req, res) => {
-    const body = await readBody(req);
-    const cfg = apps.loadAppsConfig();
-    const { worlds, running } = await minecraft.listWorlds(cfg);
-    const target = worlds.find((w) => w.name === body.name);
-    if (!target) return fail(res, 404, 'That world is not on this server.');
-    if (target.current) return sendJson(res, 200, { ok: true, message: `${target.name} is already the world in use.` });
-
-    // Only the world changes, on settings read at the moment it is applied.
-    // The job can wait behind others, and saving the copy read above would put
-    // back whatever else was changed in the meantime.
-    const apply = () => {
-        const fresh = apps.loadAppsConfig();
-        fresh.minecraft.level = target.name;
-        apps.saveAppsConfig(fresh);
-        apps.writeAppsEnv(fresh);
-        return fresh;
-    };
-    if (!running) {
-        apply();
-        return sendJson(res, 200, { ok: true, message: `Minecraft will play ${target.name} the next time it starts.` });
-    }
-    const app = apps.APPS.minecraft;
-    const job = jobs.start(`Switch Minecraft to ${target.name}`, async (onLine) => {
-        const fresh = apply();
-        onLine(`Switching to ${target.name}. The current world is saved and kept.`);
-        await minecraft.syncConsoleBridge(fresh.minecraft.consoles, onLine);
-        await dockerctl.compose(['up', '-d', '--no-deps', '--force-recreate', ...app.services], {
-            onLine,
-            profile: app.profile,
-            timeoutMs: 10 * 60_000,
-        });
-    }, { app: 'minecraft' });
-    sendJson(res, 202, { ok: true, jobId: job.id });
-});
-
-route('GET', /^\/api\/apps\/minecraft\/public-address$/, async (req, res) => {
-    try {
-        sendJson(res, 200, { address: await minecraft.publicAddress() });
-    } catch (err) {
-        fail(res, err.status ?? 502, err.message);
-    }
 });
 
 // -------------------------------------------------------- admin password --
@@ -1641,11 +1312,6 @@ route('POST', /^\/api\/services\/([a-z-]+)\/(start|stop)$/, async (req, res, mat
     if (blockers.length) return fail(res, 409, `${unit.label} cannot start yet.`, { details: blockers });
 
     const job = jobs.start(`${running ? 'Start' : 'Stop'} ${unit.label}`, async (onLine) => {
-        // Placed before the server comes up, because Geyser only looks for
-        // extensions while it is starting.
-        if (running && match[1] === 'minecraft') {
-            await minecraft.syncConsoleBridge(apps.loadAppsConfig().minecraft.consoles, onLine);
-        }
         if (running && match[1] === 'jellyfin') {
             await apps.syncJellyfinHwaccel(dockerctl.docker, apps.loadAppsConfig(), onLine).catch((err) => {
                 onLine(`Could not switch Jellyfin's transcoding to the GPU: ${err.message}`);
@@ -2208,11 +1874,6 @@ async function migrateRedisVolume(attempt = 0) {
 
 // ------------------------------------------------------------------- server --
 
-// Node gives a whole request five minutes by default, which an upload of a
-// large world over Wi-Fi can outlast. headersTimeout stays at its default, so a
-// client that never finishes sending its headers is still dropped.
-const WHOLE_REQUEST_TIMEOUT_MS = 12 * 60 * 60_000;
-
 /*
  * Which names the panel answers to while it has no password.
  *
@@ -2346,7 +2007,7 @@ async function handle(req, res) {
  * rejection, which Node answers by exiting. One malformed header from anything
  * on the network was enough to stop the panel, every running job with it.
  */
-const server = http.createServer({ requestTimeout: WHOLE_REQUEST_TIMEOUT_MS }, (req, res) => {
+const server = http.createServer((req, res) => {
     handle(req, res).catch((err) => {
         log('request crashed', String(req.url).slice(0, 200), err);
         try {
@@ -2435,22 +2096,10 @@ async function bootstrap() {
         // An app moved to another port takes its Tailscale HTTPS address along.
         if (!jobs.busy) tailscale.reconcile(log).catch(() => {});
     }, 5 * 60_000).unref?.();
-    minecraft.clearUploads();
 
     // Nextcloud's background jobs: a minute after start, then every five.
     setTimeout(() => runNextcloudCron().catch(() => {}), 60_000).unref?.();
     setInterval(() => runNextcloudCron().catch(() => {}), 5 * 60_000).unref?.();
-
-    // Queued rather than run directly, so the nightly copy shares the one-at-
-    // a-time queue with everything else and cannot start while an image is
-    // building or a container is being recreated underneath it. Nextcloud's
-    // files are copied in the same run, straight after its database.
-    // Resolved first: without it a Nextcloud that keeps its own files has no
-    // files to copy.
-    await backup.resolveDataVolume();
-    // 3 in the morning here, not in UTC.
-    await snapshots.adoptHostTimezone(log);
-    snapshots.schedule(() => enqueueSnapshots({ kind: 'nightly' }), log);
 
     // A bind mount is resolved once, when the container starts. Unplug the
     // drive Jellyfin reads from and plug it back in and the host is looking at
