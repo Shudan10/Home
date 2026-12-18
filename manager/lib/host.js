@@ -124,7 +124,21 @@ export async function lanAddress() {
 }
 
 async function probeLanAddress() {
-    const probe = "const s=require('node:dgram').createSocket('udp4');" +
+    // The address of the network card the main routing table's default route
+    // goes out of: the one the router talks to. Not "whatever reaches the
+    // internet", which is what this used to ask -- with a VPN app such as
+    // Mullvad connected on the host, that is the tunnel (wg0-mullvad, 10.x),
+    // and the panel then offered a VPN address as the home-network one. VPNs
+    // route through their own policy tables, so /proc/net/route, which lists
+    // only the main table, still names the real card. The old question stays
+    // as the fallback for a host whose main table has no default route.
+    const probe = "const fs=require('node:fs'),os=require('node:os');" +
+        "const rows=fs.readFileSync('/proc/net/route','utf8').trim().split('\\n').slice(1)" +
+        ".map(l=>l.trim().split(/\\s+/)).filter(c=>c[1]==='00000000'&&(parseInt(c[3],16)&2))" +
+        ".sort((a,b)=>a[6]-b[6]);" +
+        "for(const r of rows){const a=(os.networkInterfaces()[r[0]]||[]).find(x=>x.family==='IPv4'&&!x.internal);" +
+        "if(a){console.log(a.address);process.exit(0)}}" +
+        "const s=require('node:dgram').createSocket('udp4');" +
         "s.connect(53,'1.1.1.1',()=>{console.log(s.address().address);s.close()});" +
         "setTimeout(()=>process.exit(0),2000);";
     let value = null;
