@@ -71,12 +71,13 @@ button {
 
 /* ------------------------------------------------------------- the mark */
 
+/* SimpleTV's rainbow square, with the panel's house on it. */
 .brand-mark {
     width: 22px;
     height: 22px;
     border-radius: 7px;
     flex: none;
-    background: var(--rainbow);
+    background: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32' fill='none' stroke='%23fff' stroke-width='2.6' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M6 15.5 16 7l10 8.5'/%3E%3Cpath d='M9 14.5V25h14V14.5'/%3E%3Cpath d='M13.5 25v-5.5h5V25'/%3E%3C/svg%3E") center / 82% no-repeat, var(--rainbow);
     box-shadow: 0 0 14px rgb(91 140 255 / 0.45);
 }
 .brand { font-weight: 700; letter-spacing: 0.01em; }
