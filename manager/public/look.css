@@ -188,9 +188,9 @@ textarea:focus {
 .pill { border-radius: 999px; text-transform: none; letter-spacing: 0; font-weight: 600; }
 .badge { border-radius: 999px; }
 
-/* Meters: the update bar's blue-to-violet. */
+/* Meters stay plain blue; style.css still turns them amber and red as they fill. */
 .meter { height: 8px; background: rgb(255 255 255 / 0.1); }
-.meter-fill { background: linear-gradient(90deg, #5b8cff, #a35bff); }
+.meter-fill { background: var(--accent); }
 .meter-pct { font-weight: 750; }
 
 .logview, .args, pre {
@@ -236,7 +236,7 @@ textarea:focus {
     height: 100%;
     width: 0;
     border-radius: inherit;
-    background: linear-gradient(90deg, #5b8cff, #a35bff);
+    background: var(--accent);
     transition: width 0.6s ease;
 }
 .us-pct { margin-top: 8px; text-align: right; color: var(--muted); font-variant-numeric: tabular-nums; font-weight: 700; }
