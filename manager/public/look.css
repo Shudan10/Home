@@ -1,6 +1,6 @@
 /*
  * The SimpleTV look, over style.css: the same dark blue-black, the Inter type,
- * soft rounded cards, pill buttons and the rainbow square as the mark. Loaded
+ * soft rounded cards and pill buttons, all in blue. Loaded
  * after style.css and only changes how things look; style.css keeps the
  * layout. Inter is served from fonts/ (SIL Open Font License,
  * fonts/LICENSE.txt), so phones show it too rather than falling back.
@@ -28,7 +28,9 @@
     --dim: #6b7384;
     --accent: #5b8cff;
     --accent-dim: rgb(91 140 255 / 0.35);
-    --accent-glow: #a35bff;
+    /* A lighter blue, for glows and highlights. Blue, not violet: the whole
+       look stays blue. */
+    --accent-glow: #8fb0ff;
     --on-accent: #ffffff;
     --danger: #ff6b6b;
     --warn: #ffb547;
@@ -45,7 +47,6 @@
     --glow-soft: none;
     --glow-hard: 0 0 0 1px rgb(91 140 255 / 0.45);
     --grid-line: transparent;
-    --rainbow: conic-gradient(from 210deg, #5b8cff, #a35bff, #ff5b9a, #ffb547, #5b8cff);
 }
 
 body {
@@ -71,13 +72,13 @@ button {
 
 /* ------------------------------------------------------------- the mark */
 
-/* SimpleTV's rainbow square, with the panel's house on it. */
+/* The panel's white house on a blue square. */
 .brand-mark {
     width: 22px;
     height: 22px;
     border-radius: 7px;
     flex: none;
-    background: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32' fill='none' stroke='%23fff' stroke-width='2.6' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M6 15.5 16 7l10 8.5'/%3E%3Cpath d='M9 14.5V25h14V14.5'/%3E%3Cpath d='M13.5 25v-5.5h5V25'/%3E%3C/svg%3E") center / 82% no-repeat, var(--rainbow);
+    background: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32' fill='none' stroke='%23fff' stroke-width='2.6' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M6 15.5 16 7l10 8.5'/%3E%3Cpath d='M9 14.5V25h14V14.5'/%3E%3Cpath d='M13.5 25v-5.5h5V25'/%3E%3C/svg%3E") center / 82% no-repeat, linear-gradient(160deg, #7aa2ff, #3f6fe0);
     box-shadow: 0 0 14px rgb(91 140 255 / 0.45);
 }
 .brand { font-weight: 700; letter-spacing: 0.01em; }
