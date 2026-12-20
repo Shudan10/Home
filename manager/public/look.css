@@ -1,0 +1,280 @@
+/*
+ * The SimpleTV look, over style.css: the same dark blue-black, the Inter type,
+ * soft rounded cards, pill buttons and the rainbow square as the mark. Loaded
+ * after style.css and only changes how things look; style.css keeps the
+ * layout. Inter is served from fonts/ (SIL Open Font License,
+ * fonts/LICENSE.txt), so phones show it too rather than falling back.
+ */
+
+@font-face {
+    font-family: "Inter";
+    src: url("/fonts/inter.woff2") format("woff2");
+    font-weight: 100 900;
+    font-display: swap;
+}
+
+/* After style.css's light and dark sets, so this one wins in both: SimpleTV
+   is dark whatever the device prefers. */
+:root {
+    color-scheme: dark;
+    --bg: #0a0c11;
+    --bg2: #10131a;
+    --panel: #161a23;
+    --panel-2: #1d222d;
+    --line: rgb(255 255 255 / 0.08);
+    --line-strong: rgb(255 255 255 / 0.14);
+    --text: #f3f5f9;
+    --muted: #9aa3b4;
+    --dim: #6b7384;
+    --accent: #5b8cff;
+    --accent-dim: rgb(91 140 255 / 0.35);
+    --accent-glow: #a35bff;
+    --on-accent: #ffffff;
+    --danger: #ff6b6b;
+    --warn: #ffb547;
+    --ok: #3ccf8e;
+    --radius: 14px;
+    --sans: "Inter", "Noto Sans", system-ui, -apple-system, "Segoe UI", sans-serif;
+    --scrim: rgb(5 6 9 / 0.72);
+    --shadow-1: none;
+    --shadow-2: 0 18px 40px rgb(0 0 0 / 0.45);
+    --shadow-3: 0 30px 80px rgb(0 0 0 / 0.6);
+    --glow-1: 0 0 0 1px rgb(91 140 255 / 0.4), 0 0 14px rgb(91 140 255 / 0.22);
+    --glow-2: 0 0 0 1px rgb(91 140 255 / 0.65), 0 0 22px rgb(91 140 255 / 0.4);
+    --glow-text: none;
+    --glow-soft: none;
+    --glow-hard: 0 0 0 1px rgb(91 140 255 / 0.45);
+    --grid-line: transparent;
+    --rainbow: conic-gradient(from 210deg, #5b8cff, #a35bff, #ff5b9a, #ffb547, #5b8cff);
+}
+
+body {
+    background: var(--bg);
+    font-family: var(--sans);
+    font-feature-settings: "cv11", "ss01";
+    -webkit-font-smoothing: antialiased;
+}
+/* One soft pool of blue light behind the top left instead of the grid. */
+body::before {
+    background: radial-gradient(ellipse 80ch 50ch at 12% -10%, rgb(26 35 64 / 0.9), transparent 70%);
+}
+
+/* style.css sets these in mono; SimpleTV keeps mono for addresses only. */
+.subtab-btn,
+.card h3,
+.kv dt,
+input,
+select,
+button {
+    font-family: var(--sans);
+}
+
+/* ------------------------------------------------------------- the mark */
+
+.brand-mark {
+    width: 22px;
+    height: 22px;
+    border-radius: 7px;
+    flex: none;
+    background: var(--rainbow);
+    box-shadow: 0 0 14px rgb(91 140 255 / 0.45);
+}
+.brand { font-weight: 700; letter-spacing: 0.01em; }
+.login-card .brand { display: flex; align-items: center; gap: 10px; font-size: 20px; }
+
+/* ----------------------------------------------------------- surfaces */
+
+.sidebar,
+.topbar {
+    background: rgb(16 19 26 / 0.92);
+    border-color: var(--line);
+}
+.topbar { backdrop-filter: blur(8px); }
+.topbar h1 { font-size: 18px; font-weight: 700; }
+
+.card,
+.login-card,
+dialog {
+    background: var(--panel);
+    border: 1px solid var(--line);
+    border-radius: var(--radius);
+}
+.card:hover { border-color: var(--line-strong); }
+/* The glowing hairline along each card's top edge is not part of this look. */
+.card::after { display: none; }
+.card h3 {
+    font-size: 15px;
+    font-weight: 700;
+    letter-spacing: 0;
+    text-transform: none;
+    color: var(--text);
+    opacity: 1;
+    text-shadow: none;
+}
+.danger-zone h3 { color: var(--danger); }
+.kv dt { font-size: 12px; letter-spacing: 0.02em; text-transform: none; font-weight: 600; }
+th { font-weight: 600; letter-spacing: 0.02em; text-transform: none; }
+dialog { box-shadow: var(--shadow-3); }
+dialog::backdrop { background: var(--scrim); backdrop-filter: blur(6px); }
+
+/* -------------------------------------------------------------- navigation */
+
+.nav-item { font-weight: 600; }
+.nav-row { border-radius: 12px; }
+.nav-row:hover { background: rgb(255 255 255 / 0.04); }
+.nav-row.active { background: var(--panel-2); box-shadow: none; }
+.nav-row.active::before { display: none; }
+.nav-row.active .nav-item svg { color: var(--accent); filter: none; }
+.nav-group-title { font-weight: 600; }
+
+/* Tabs inside a page are pills, as SimpleTV's top tabs are. */
+.subtab-btn {
+    border: 0;
+    border-radius: 999px;
+    padding: 7px 15px;
+    font-weight: 600;
+    font-size: 14px;
+    letter-spacing: 0;
+    color: var(--muted);
+}
+.subtab-btn:hover { color: var(--text); background: rgb(255 255 255 / 0.05); }
+.subtab-btn.active {
+    color: var(--text);
+    background: var(--panel-2);
+    box-shadow: inset 0 0 0 1px var(--line-strong);
+    text-shadow: none;
+}
+
+/* --------------------------------------------------------------- controls */
+
+button {
+    border-radius: 999px;
+    padding: 8px 16px;
+    font-weight: 600;
+    background: var(--panel-2);
+    border: 1px solid var(--line);
+}
+button:hover:not(:disabled) { border-color: var(--line-strong); background: #242a37; }
+button.primary {
+    background: var(--accent);
+    border-color: transparent;
+    color: #ffffff;
+    box-shadow: 0 6px 18px rgb(91 140 255 / 0.3);
+}
+button.primary:hover:not(:disabled) { background: #6d98ff; border-color: transparent; }
+button.ghost { background: transparent; }
+button.danger, button.ghost.danger { color: #ffb4b4; }
+.icon-button, .nav-item, .dialog-close { border-radius: 10px; }
+.nav-item { border: 0; background: none; padding-block: 9px; }
+.nav-item:hover:not(:disabled) { background: none; }
+.icon-button { padding: 6px; }
+
+input,
+select,
+textarea {
+    background: var(--bg2);
+    border: 1px solid var(--line);
+    border-radius: 10px;
+}
+input:focus,
+select:focus,
+textarea:focus {
+    border-color: rgb(91 140 255 / 0.7);
+    box-shadow: 0 0 0 3px rgb(91 140 255 / 0.18);
+    outline: none;
+}
+:focus-visible { outline: 2px solid #ffffff; outline-offset: 2px; }
+
+.pill { border-radius: 999px; text-transform: none; letter-spacing: 0; font-weight: 600; }
+.badge { border-radius: 999px; }
+
+/* Meters: the update bar's blue-to-violet. */
+.meter { height: 8px; background: rgb(255 255 255 / 0.1); }
+.meter-fill { background: linear-gradient(90deg, #5b8cff, #a35bff); }
+.meter-pct { font-weight: 750; }
+
+.logview, .args, pre {
+    background: #05060a;
+    border: 1px solid var(--line);
+    border-radius: 12px;
+    color: #aeb7c7;
+}
+
+.toast {
+    background: var(--panel-2);
+    border: 1px solid var(--line-strong);
+    border-radius: 14px;
+    box-shadow: var(--shadow-2);
+}
+
+/* ---------------------------------------------------------- update screen */
+
+/*
+ * The whole window while the panel updates, as SimpleTV's: the mark and a
+ * big title, a bar with its percentage, the four steps, and the updater's own
+ * output scrolling underneath.
+ */
+.update-screen {
+    position: fixed;
+    inset: 0;
+    z-index: 200;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    padding: 24px;
+    background: radial-gradient(ellipse at 30% 20%, #1a2340, #07080c 70%);
+}
+.update-screen[hidden] { display: none; }
+.us-card { width: min(980px, 100%); }
+.us-head { display: flex; align-items: center; gap: 14px; }
+.us-head .brand-mark { width: 34px; height: 34px; border-radius: 10px; }
+.us-head h2 { margin: 0; font-size: clamp(24px, 4vw, 36px); font-weight: 800; letter-spacing: -0.01em; }
+.us-sub { color: var(--muted); font-size: 16px; margin: 8px 0 24px; }
+.us-bar { height: 10px; border-radius: 999px; background: rgb(255 255 255 / 0.1); overflow: hidden; }
+.us-bar i {
+    display: block;
+    height: 100%;
+    width: 0;
+    border-radius: inherit;
+    background: linear-gradient(90deg, #5b8cff, #a35bff);
+    transition: width 0.6s ease;
+}
+.us-pct { margin-top: 8px; text-align: right; color: var(--muted); font-variant-numeric: tabular-nums; font-weight: 700; }
+.us-steps {
+    list-style: none;
+    padding: 0;
+    margin: 12px 0 18px;
+    display: grid;
+    grid-template-columns: repeat(4, minmax(0, 1fr));
+    gap: 8px;
+}
+.us-steps li {
+    padding: 10px 12px;
+    border-radius: 12px;
+    background: var(--panel);
+    border: 1px solid var(--line);
+    color: var(--dim);
+    font-weight: 650;
+    font-size: 14px;
+}
+.us-steps li.now { color: var(--text); border-color: rgb(91 140 255 / 0.6); background: rgb(91 140 255 / 0.12); }
+.us-steps li.done { color: var(--ok); }
+.us-steps li.done::before { content: "✓ "; }
+.us-steps li.failed { color: var(--danger); border-color: rgb(255 107 107 / 0.5); }
+.us-log {
+    height: min(40vh, 300px);
+    overflow: auto;
+    margin: 0;
+    padding: 14px 16px;
+    border-radius: 12px;
+    background: #05060a;
+    border: 1px solid var(--line);
+    color: #aeb7c7;
+    font: 12.5px/1.45 var(--mono);
+    white-space: pre-wrap;
+    word-break: break-all;
+}
+.us-actions { margin-top: 16px; display: flex; gap: 10px; }
+@media (max-width: 640px) {
+    .us-steps { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+}

@@ -43,6 +43,10 @@ const HOST_Q = sq(STACK_HOST);
 // a quote. One key per line cannot be malformed.
 const STATUS_LOCAL = path.join(STACK_LOCAL, 'conf', 'last-update.txt');
 const STATUS_HOST_Q = sq(`${STACK_HOST}/conf/last-update.txt`);
+// Everything the updater prints -- downloads, the image build line by line --
+// for the update screen to show live. Started afresh by each update.
+const LOG_LOCAL = path.join(STACK_LOCAL, 'conf', 'last-update.log');
+const LOG_HOST_Q = sq(`${STACK_HOST}/conf/last-update.log`);
 
 /** The status file as it stands, finished or not. */
 function readStatus() {
@@ -82,6 +86,30 @@ export function lastUpdate() {
  * the update died at the first step, and the page waited for a restart that was
  * never coming.
  */
+/**
+ * The updater's output from byte `from` on, for the update screen to follow.
+ * `next` is where to ask from next time; it drops back below `from` when a new
+ * update has started the file again.
+ */
+export function updateLog(from = 0) {
+    let fd;
+    try {
+        fd = fs.openSync(LOG_LOCAL, 'r');
+    } catch {
+        return { text: '', next: 0 };
+    }
+    try {
+        const size = fs.fstatSync(fd).size;
+        const start = from > size ? 0 : Math.max(0, from);
+        const length = Math.min(size - start, 256 * 1024);
+        const buf = Buffer.alloc(length);
+        fs.readSync(fd, buf, 0, length, start);
+        return { text: buf.toString('utf8'), next: start + length };
+    } finally {
+        fs.closeSync(fd);
+    }
+}
+
 export function updateProgress() {
     const out = readStatus();
     if (!out) return { running: false, steps: [] };
@@ -265,6 +293,14 @@ S=${STATUS_HOST_Q}
 owner=$(stat -c %u:%g "$D" 2>/dev/null) || owner=""
 : > "$S"
 [ -n "$owner" ] && chown "$owner" "$S" 2>/dev/null
+L=${LOG_HOST_Q}
+: > "$L"
+[ -n "$owner" ] && chown "$owner" "$L" 2>/dev/null
+# From here on everything this prints goes to the log the update screen shows.
+exec >> "$L" 2>&1
+# One line per build step ("#12 DONE 3.4s"), which the screen counts to move
+# its bar through the long rebuild.
+export BUILDKIT_PROGRESS=plain
 echo "kind=panel-update" >> "$S"
 echo "repo=${repo}" >> "$S"
 echo "ref=${ref}" >> "$S"

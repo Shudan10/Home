@@ -224,6 +224,7 @@ function showApp() {
         document.querySelector('.sys-item.active .sys-label')?.textContent ??
         'Overview';
     restorePlace();
+    resumeUpdateScreen();
     startPolling();
     loadApps();
     loadTunnel();
@@ -4283,69 +4284,155 @@ $('global-update-btn').addEventListener('click', async () => {
         return;
     }
 
-    // Same overlay as every other action, driven by polling rather than by the
-    // job stream. The updater cannot use the queue -- it replaces the process
-    // that would be reporting -- so before this, an update that failed at its
-    // first step said "Rebuilding, this page will come back on its own" and
-    // then waited forever for a restart that was never coming.
-    openAction({
-        key: 'panel-update',
-        title: `Updating the panel from ${repo}@${ref}`,
-        note: 'It rebuilds in its own container, so this keeps running even if this page reloads. The panel drops out near the end and comes back on its own.',
-    });
-    pendingAction.cancellable = false;
-    followPanelUpdate();
+    button.disabled = false;
+    openUpdateScreen(Date.now() / 1000);
 });
 
-/**
- * Follows the detached updater by reading the file it writes a step at a time.
+/*
+ * The update screen, as SimpleTV's: the whole window, a bar with its
+ * percentage, the four steps and the updater's own output, live.
  *
- * Every failure mode here ends in a visible verdict: a step that reports an
- * error, or the panel never coming back. The one thing it must not do is treat
- * the panel going away as a fault -- that is the update working.
+ * The updater cannot report through the job queue -- it replaces the panel
+ * that would be serving the events -- so it writes its steps to one file and
+ * everything it prints to another, and this polls both. The panel going away
+ * near the end is the update working, not a fault: once it answers again, the
+ * page reloads onto the new version.
  */
-function followPanelUpdate() {
-    const deadline = Date.now() + 15 * 60_000;
-    let shown = 0;
-    let wasDown = false;
-    let rebuilt = false;
+const UPDATE_STEPS = ['Downloading', 'Replacing files', 'Rebuilding', 'Restarting'];
+const updating = { on: false, pressed: 0, opened: 0, from: 0, lines: [], partial: false, wasDown: false, timer: null };
+const UPDATE_IDLE_S = 90; // nothing begun after this long: it is not coming
+const UPDATE_LONGEST_S = 20 * 60; // far longer than an update takes
 
-    const tick = async () => {
-        if (!pendingAction || pendingAction.finished) return;
+function updateStepIndex(step = '') {
+    if (/^Downloading/.test(step)) return 0;
+    if (/^Replacing|^Dropping/.test(step)) return 1;
+    if (/^Rebuilding/.test(step)) return 2;
+    if (/^Restarting/.test(step)) return 3;
+    return -1;
+}
 
-        let status = null;
-        try {
-            status = await api('/api/system/panel-update/status');
-            if (wasDown) return location.reload();
-        } catch {
-            // Expected: this is the panel being replaced under us.
-            wasDown = true;
+/** pressed: when Update was clicked here (unix seconds), or 0 when the page opened on an update already under way. */
+function openUpdateScreen(pressed = 0) {
+    if (updating.on) return;
+    Object.assign(updating, { on: true, pressed, opened: Date.now() / 1000, from: 0, lines: [], partial: false, wasDown: false });
+    $('us-title').textContent = 'Updating Quick Start Home';
+    $('us-sub').textContent = 'Please wait. The panel restarts by itself at the end. Your apps keep running.';
+    $('us-actions').hidden = true;
+    $('update-screen').hidden = false;
+    drawUpdate({ steps: [] });
+    pollUpdate();
+}
+
+function updatePercent(p) {
+    if (p.result === 'ok') return updating.wasDown ? 100 : 96;
+    const at = updateStepIndex(p.steps[p.steps.length - 1]);
+    if (at < 0) return 2;
+    if (at === 0) return 8;
+    if (at === 1) return 22;
+    if (at === 3) return 94;
+    // Rebuilding is most of the wait: creep on with each build step done.
+    const done = updating.lines.filter((l) => /^#\d+ DONE/.test(l)).length;
+    return Math.round(30 + 60 * (1 - Math.exp(-done / 14)));
+}
+
+function drawUpdate(p) {
+    const at = updateStepIndex(p.steps[p.steps.length - 1]);
+    const list = $('us-steps');
+    list.replaceChildren(...UPDATE_STEPS.map((label, i) => {
+        const li = document.createElement('li');
+        li.textContent = label;
+        if (p.result === 'fail' && i === Math.max(at, 0)) li.className = 'failed';
+        else if (i < at || p.result === 'ok') li.className = 'done';
+        else if (i === at) li.className = 'now';
+        return li;
+    }));
+    const pct = updatePercent(p);
+    $('us-fill').style.width = `${pct}%`;
+    $('us-pct').textContent = `${pct}%`;
+    const box = $('us-log');
+    const atBottom = box.scrollHeight - box.scrollTop - box.clientHeight < 40;
+    box.textContent = updating.lines.slice(-400).join('\n');
+    if (atBottom) box.scrollTop = box.scrollHeight;
+}
+
+async function pollUpdate() {
+    clearTimeout(updating.timer);
+    if (!updating.on) return;
+    let p;
+    try {
+        p = await api('/api/system/panel-update/status');
+        const log = await api(`/api/system/panel-update/log?from=${updating.from}`);
+        if (log.next < updating.from) Object.assign(updating, { lines: [], partial: false });
+        if (log.text) {
+            const parts = log.text.split('\n');
+            if (updating.lines.length && updating.partial) parts[0] = updating.lines.pop() + parts[0];
+            updating.partial = !log.text.endsWith('\n');
+            updating.lines.push(...parts.filter((l, i) => l || i < parts.length - 1));
         }
+        updating.from = log.next;
+    } catch {
+        // The panel is being replaced by the new version.
+        updating.wasDown = true;
+        if (updateStuck()) return;
+        $('us-sub').textContent = 'Restarting on the new version…';
+        updating.timer = setTimeout(pollUpdate, 1500);
+        return;
+    }
+    // For a moment after Update is clicked the files can still be the last
+    // run's: a status from before the click is not this update's yet.
+    const at = Date.parse(p.at || '') / 1000;
+    if (updating.pressed && !(at >= updating.pressed - 30)) {
+        p = { steps: [] };
+        updating.lines = [];
+    }
+    drawUpdate(p);
 
-        if (status) {
-            for (const step of status.steps.slice(shown)) actionAppend(step);
-            shown = Math.max(shown, status.steps.length);
+    if (p.result === 'fail') {
+        $('us-title').textContent = 'The update did not finish';
+        $('us-sub').textContent = p.error || 'Something went wrong. The old version is still running.';
+        $('us-actions').hidden = false;
+        return;
+    }
+    if (p.result === 'ok' && updating.wasDown) {
+        $('us-title').textContent = 'Updated';
+        $('us-sub').textContent = 'Loading the new version…';
+        setTimeout(() => location.reload(), 1200);
+        return;
+    }
+    if (updateStuck(p)) return;
+    if (p.result === 'ok') $('us-sub').textContent = 'Restarting on the new version…';
+    updating.timer = setTimeout(pollUpdate, 1000);
+}
 
-            if (status.result === 'fail') {
-                return finishAction({ status: 'failed', error: status.error ?? 'the update did not finish' });
-            }
-            // result=ok is written just before the restart, so from here the
-            // panel disappearing is the expected next thing.
-            if (status.result === 'ok' && !rebuilt) {
-                rebuilt = true;
-                actionAppend('Rebuilt. Waiting for the panel to come back…');
-            }
-        }
+/** An update that never began, or is taking far too long: Close leaves the screen. */
+function updateStuck(p = null) {
+    const now = Date.now() / 1000;
+    const idle = p && !p.steps.length && now - updating.opened > UPDATE_IDLE_S;
+    const long = now - updating.opened > UPDATE_LONGEST_S;
+    if (!idle && !long) return false;
+    $('us-title').textContent = idle ? 'The update did not start' : 'The update is taking too long';
+    $('us-sub').textContent = idle
+        ? 'Nothing has changed. Try Update again.'
+        : 'It may still finish by itself. Its full log is conf/last-update.log in the install folder.';
+    $('us-actions').hidden = false;
+    return true;
+}
 
-        if (Date.now() > deadline) {
-            return finishAction({
-                status: 'failed',
-                error: 'the panel did not come back within fifteen minutes. Run: docker logs quickstart-home-panel-update',
-            });
-        }
-        setTimeout(tick, 2000);
-    };
-    setTimeout(tick, 1000);
+$('us-close').addEventListener('click', () => {
+    clearTimeout(updating.timer);
+    updating.on = false;
+    $('update-screen').hidden = true;
+});
+
+/** Opened on an update already under way, after a reload or from another tab. */
+async function resumeUpdateScreen() {
+    try {
+        const p = await api('/api/system/panel-update/status');
+        const age = Date.now() / 1000 - Date.parse(p.at || '') / 1000;
+        if (p.running && age < UPDATE_LONGEST_S) openUpdateScreen(0);
+    } catch {
+        /* nothing to resume */
+    }
 }
 
 // Nothing else in the panel is guarded like this, because nothing else deletes

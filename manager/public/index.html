@@ -24,6 +24,7 @@
 <meta name="theme-color" media="(prefers-color-scheme: light)" content="#e8e8e8">
 
 <link rel="stylesheet" href="/style.css">
+<link rel="stylesheet" href="/look.css">
 <!-- A file, not an inline data URI: replace manager/public/favicon.svg to
      change it and nothing here has to be edited. -->
 <link rel="icon" type="image/svg+xml" href="favicon.svg">
@@ -36,7 +37,7 @@
 <!-- ------------------------------------------------------------ sign in -->
 <section id="login" class="login hidden">
   <form class="login-card" id="login-form">
-    <div class="brand">Quick Start Home</div>
+    <div class="brand"><span class="brand-mark"></span>Quick Start Home</div>
     <p class="muted">Sign in to manage this server.</p>
     <label>
       Admin password
@@ -59,6 +60,7 @@
   <aside class="sidebar" id="sidebar">
     <div class="sidebar-head">
       <span class="brand">
+        <span class="brand-mark"></span>
         <span class="label">Quick Start Home</span>
       </span>
       <button id="sidebar-toggle" class="icon-button" aria-label="Collapse sidebar" aria-expanded="true" title="Collapse sidebar">
@@ -1449,6 +1451,19 @@
   </div>
   <pre class="queue-peek-log" id="queue-peek-log"></pre>
   <div class="muted queue-peek-foot">Click to open the Update Queue</div>
+</div>
+
+<!-- The whole window while the panel updates: see openUpdateScreen in app.js. -->
+<div class="update-screen" id="update-screen" hidden>
+  <div class="us-card">
+    <div class="us-head"><span class="brand-mark"></span><h2 id="us-title">Updating Quick Start Home</h2></div>
+    <p class="us-sub" id="us-sub">Please wait. The panel restarts by itself at the end. Your apps keep running.</p>
+    <div class="us-bar"><i id="us-fill"></i></div>
+    <div class="us-pct" id="us-pct">0%</div>
+    <ol class="us-steps" id="us-steps"></ol>
+    <pre class="us-log" id="us-log"></pre>
+    <div class="us-actions" id="us-actions" hidden><button class="primary" id="us-close">Close</button></div>
+  </div>
 </div>
 
 <script type="module" src="/app.js"></script>
