@@ -223,7 +223,7 @@ if command -v docker >/dev/null 2>&1 && d info >/dev/null 2>&1; then
         # compose and their containers and volumes are left behind as orphans.
         # Jellyfin and Meal Plan were missing here, so an uninstall left both
         # running, with their data.
-        down=(--profile nextcloud --profile jellyfin --profile mealplan --profile tunnel --profile mullvad down --remove-orphans --rmi local)
+        down=(--profile nextcloud --profile jellyfin --profile mealplan --profile aliases --profile tunnel --profile mullvad down --remove-orphans --rmi local)
         [ "$KEEP_DATA" = "1" ] || down+=(--volumes)
         d compose "${compose_files[@]}" --project-directory "$STACK_DIR" "${down[@]}" 2>/dev/null \
             || warn "compose down reported an error; removing objects individually."
@@ -243,7 +243,7 @@ if command -v docker >/dev/null 2>&1 && d info >/dev/null 2>&1; then
     for name in quickstart-home-manager quickstart-home-tunnel quickstart-home-mullvad \
                quickstart-home-nextcloud quickstart-home-nextcloud-db \
                quickstart-home-nextcloud-redis quickstart-home-nextcloud-imaginary \
-               quickstart-home-jellyfin quickstart-home-mealplan \
+               quickstart-home-jellyfin quickstart-home-mealplan quickstart-home-aliases \
                quickstart-home-proxy \
                quickstart-home-panel-update quickstart-home-panel-restart quickstart-home-teardown; do
         d container inspect "$name" >/dev/null 2>&1 || continue
@@ -290,7 +290,7 @@ if command -v docker >/dev/null 2>&1 && d info >/dev/null 2>&1; then
         # Keep in step with VOLUMES in manager/lib/selfservice.js.
         volumes=" quickstart-home-nextcloud-db-data quickstart-home-nextcloud-data \
 quickstart-home-jellyfin-config quickstart-home-jellyfin-cache quickstart-home-mealplan-data \
-quickstart-home-mullvad-tailscale "
+quickstart-home-aliases-data quickstart-home-mullvad-tailscale "
         while read -r v; do
             [ -n "$v" ] || continue
             case "$volumes" in *" $v "*) ;; *) volumes="$volumes$v " ;; esac

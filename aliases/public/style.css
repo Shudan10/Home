@@ -1,0 +1,859 @@
+/*
+ * Email Aliases -- in the look of Apple's own apps, the same as Family Hub's.
+ *
+ * The page is iOS's grouped background, light or dark with the device, with
+ * white (or near-black) cards on it, the system font, hairline separators and
+ * one accent colour, which is what a theme chooses (see themes.js). Built for
+ * a phone first and allowed to grow: on a landscape iPad the dock becomes a
+ * sidebar, as it does in iPadOS.
+ */
+
+:root {
+    color-scheme: light;
+
+    --bg: #f2f2f7;               /* systemGroupedBackground */
+    --panel: #ffffff;            /* the cards */
+    --panel-2: #f2f2f7;          /* a well inside a card */
+    --fill: rgba(118, 118, 128, 0.12); /* text fields, segmented controls, grey buttons */
+    --line: rgba(60, 60, 67, 0.17);    /* separators */
+    --text: #000000;
+    --muted: #6e6e73;
+    --faint: #c4c4c7;            /* chevrons, empty rings */
+    --material: rgba(249, 249, 249, 0.82); /* the bars, blurred */
+    --selected: #ffffff;         /* a segmented control's chosen segment */
+
+    --accent: var(--accent-l, #007aff);
+    --on-accent: var(--on-accent-l, #ffffff);
+    --accent-dim: var(--faint);
+    --tint: color-mix(in srgb, var(--accent) 12%, transparent);
+    --danger: #d70015;
+
+    /* Names the older rules and the themes' first version used, kept as
+       aliases of the accent so nothing has two ideas of the colour. */
+    --btn-top: var(--accent);
+    --btn-bottom: var(--accent);
+    --on-primary: var(--on-accent);
+    --glow: transparent;
+    --slot-dinner: var(--accent);
+    --dot-dinner: var(--accent);
+
+    --shadow: 0 1px 2px rgba(0, 0, 0, 0.04), 0 1px 1px rgba(0, 0, 0, 0.02);
+    --shadow-up: 0 10px 40px rgba(0, 0, 0, 0.16);
+    --radius: 14px;
+    --radius-sm: 10px;
+
+    --font: -apple-system, BlinkMacSystemFont, "SF Pro Text", "Segoe UI", system-ui, "Helvetica Neue", sans-serif;
+    --font-display: -apple-system, BlinkMacSystemFont, "SF Pro Display", "Segoe UI", system-ui, "Helvetica Neue", sans-serif;
+}
+
+/* Dark: the device's, unless a theme pins light; or a theme that pins dark.
+   The same block twice, because a media query cannot share a rule with a
+   selector. */
+@media (prefers-color-scheme: dark) {
+    :root:not([data-scheme="light"]) {
+        color-scheme: dark;
+        --bg: #000000;
+        --panel: #1c1c1e;
+        --panel-2: #2c2c2e;
+        --fill: rgba(118, 118, 128, 0.24);
+        --line: rgba(84, 84, 88, 0.6);
+        --text: #ffffff;
+        --muted: #98989f;
+        --faint: #48484a;
+        --material: rgba(22, 22, 24, 0.78);
+        --selected: #636366;
+        --accent: var(--accent-d, #0a84ff);
+        --on-accent: var(--on-accent-d, #ffffff);
+        --danger: #ff453a;
+        --shadow: none;
+        --shadow-up: 0 10px 40px rgba(0, 0, 0, 0.6);
+    }
+}
+:root[data-scheme="dark"] {
+    color-scheme: dark;
+    --bg: #000000;
+    --panel: #1c1c1e;
+    --panel-2: #2c2c2e;
+    --fill: rgba(118, 118, 128, 0.24);
+    --line: rgba(84, 84, 88, 0.6);
+    --text: #ffffff;
+    --muted: #98989f;
+    --faint: #48484a;
+    --material: rgba(22, 22, 24, 0.78);
+    --selected: #636366;
+    --accent: var(--accent-d, #0a84ff);
+    --on-accent: var(--on-accent-d, #ffffff);
+    --danger: #ff453a;
+    --shadow: none;
+    --shadow-up: 0 10px 40px rgba(0, 0, 0, 0.6);
+}
+
+* { box-sizing: border-box; }
+
+/*
+ * `hidden` has to win.
+ *
+ * The UA stylesheet's [hidden] { display: none } is an attribute selector, so
+ * any class rule here that sets display -- .gate being grid, .weeknav being
+ * flex -- outranks it and the element stays on screen while the code believes
+ * it is hidden. That showed up as the sign-in card sitting on top of the app
+ * after a successful sign-in.
+ */
+[hidden] { display: none !important; }
+
+html, body {
+    margin: 0;
+    padding: 0;
+    /* Stops the whole page rubber-banding away from the status bar, which in
+       standalone mode looks like the app coming unstuck from the phone. */
+    overscroll-behavior-y: none;
+}
+
+body {
+    background: var(--bg);
+    color: var(--text);
+    font: 15px/1.4 var(--font);
+    letter-spacing: -0.01em;
+    -webkit-font-smoothing: antialiased;
+    -webkit-tap-highlight-color: transparent;
+    min-height: 100dvh;
+}
+/* A holiday washes the page in its colour; the cards stay as they are. */
+:root[data-holiday] body { background: color-mix(in srgb, var(--accent) 7%, var(--bg)); }
+
+h1, h2, h3 { margin: 0; font-family: var(--font-display); font-weight: 700; letter-spacing: -0.022em; }
+h1 { font-size: 28px; }
+h3 { font-size: 19px; }
+
+.muted { color: var(--muted); }
+.hint { color: var(--muted); font-size: 13px; margin: 0 0 10px; }
+.error { color: var(--danger); font-size: 14px; margin: 4px 0 0; }
+.spacer { flex: 1; }
+.sr-only {
+    position: absolute; width: 1px; height: 1px; overflow: hidden;
+    clip: rect(0 0 0 0); clip-path: inset(50%); white-space: nowrap;
+}
+
+/* ------------------------------------------------------------- controls -- */
+
+/* Apple's three: filled in the accent, tinted (the accent on a wash of
+   itself), and grey -- the default, for anything unclassed. */
+button {
+    font: inherit;
+    font-weight: 590;
+    color: var(--accent);
+    background: var(--fill);
+    border: 1px solid transparent;
+    border-radius: var(--radius-sm);
+    padding: 9px 16px;
+    cursor: pointer;
+    transition: opacity 0.12s ease, background 0.15s ease;
+}
+button:active:not(:disabled) { opacity: 0.6; }
+button:disabled { opacity: 0.4; cursor: not-allowed; }
+
+button.primary {
+    background: var(--accent);
+    color: var(--on-accent);
+}
+button.ghost { background: var(--tint); color: var(--accent); }
+button.danger, button.ghost.danger { color: var(--danger); background: color-mix(in srgb, var(--danger) 11%, transparent); }
+button.big { padding: 14px 20px; font-size: 17px; width: 100%; border-radius: 12px; }
+
+.icon-btn {
+    background: transparent;
+    border-color: transparent;
+    color: var(--accent);
+    padding: 6px 10px;
+    font-size: 17px;
+    font-weight: 400;
+}
+
+/* Checkboxes are excluded deliberately. The appearance reset below is for
+   text fields; applied to a checkbox it removes the tick along with the
+   chrome, so a checked box renders identically to an unchecked one -- the
+   state is right and invisible, which is the worst of both. */
+input:not([type="checkbox"]):not([type="radio"]), select, textarea {
+    font: inherit;
+    /* 16px is not a style choice: Safari zooms the page when a focused field is
+       smaller than that and does not zoom back out, which leaves the app
+       scrolled sideways and stuck after one tap on a number. */
+    font-size: 16px;
+    color: var(--text);
+    background: var(--fill);
+    border: 1px solid transparent;
+    border-radius: var(--radius-sm);
+    padding: 11px 13px;
+    width: 100%;
+    -webkit-appearance: none;
+    appearance: none;
+}
+input::placeholder, textarea::placeholder { color: var(--muted); opacity: 0.8; }
+/* A select drawn flat loses its arrow, so it gets Apple's up-and-down one back. */
+select {
+    padding-right: 30px;
+    background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='10' height='14' viewBox='0 0 10 14' fill='none' stroke='%238e8e93' stroke-width='1.7' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M1.5 5 5 1.5 8.5 5M1.5 9 5 12.5 8.5 9'/%3E%3C/svg%3E");
+    background-repeat: no-repeat;
+    background-position: right 12px center;
+}
+input:focus-visible, textarea:focus-visible, select:focus-visible, button:focus-visible {
+    outline: 2px solid var(--accent);
+    outline-offset: 1px;
+}
+input:focus, textarea:focus, select:focus { background-color: color-mix(in srgb, var(--fill) 60%, var(--panel)); }
+textarea { resize: vertical; line-height: 1.5; }
+
+/*
+ * Drawn rather than native.
+ *
+ * A native checkbox on a dark background renders as a pale khaki square that
+ * belongs to no part of this theme. Appearance is reset here -- but unlike the
+ * text-field reset above, the tick is then drawn back, which is the whole
+ * difference between styling a control and erasing it.
+ */
+input[type="checkbox"], input[type="radio"] {
+    appearance: none;
+    -webkit-appearance: none;
+    flex: 0 0 auto;
+    margin: 0;
+    cursor: pointer;
+}
+/* A checkbox is an iOS switch: green-free, in the accent. */
+input[type="checkbox"] {
+    position: relative;
+    width: 51px;
+    height: 31px;
+    border-radius: 999px;
+    background: var(--fill);
+    transition: background 0.2s ease;
+}
+input[type="checkbox"]::before {
+    content: "";
+    position: absolute;
+    top: 2px;
+    left: 2px;
+    width: 27px;
+    height: 27px;
+    border-radius: 50%;
+    background: #ffffff;
+    box-shadow: 0 3px 8px rgba(0, 0, 0, 0.15), 0 3px 1px rgba(0, 0, 0, 0.06);
+    transition: transform 0.2s cubic-bezier(0.3, 1.2, 0.6, 1);
+}
+input[type="checkbox"]:checked { background: var(--accent); }
+input[type="checkbox"]:checked::before { transform: translateX(20px); }
+
+input[type="radio"] {
+    width: 22px;
+    height: 22px;
+    border: 1.5px solid var(--faint);
+    border-radius: 50%;
+    display: inline-grid;
+    place-content: center;
+}
+input[type="radio"]::before {
+    content: "";
+    width: 10px;
+    height: 10px;
+    border-radius: 50%;
+    background: var(--on-accent);
+    transform: scale(0);
+    transition: transform 0.14s ease;
+}
+input[type="radio"]:checked { background: var(--accent); border-color: var(--accent); }
+input[type="radio"]:checked::before { transform: scale(1); }
+
+label { display: block; color: var(--muted); font-size: 13px; font-weight: 500; margin-bottom: 14px; }
+label input, label textarea, label select { margin-top: 6px; color: var(--text); }
+/* Text on the left and the switch on the right, as in Settings. */
+label.check {
+    display: flex;
+    flex-direction: row-reverse;
+    justify-content: space-between;
+    align-items: center;
+    gap: 12px;
+    font-size: 16px;
+    color: var(--text);
+    padding: 4px 0;
+}
+label.check input { width: auto; margin: 0; }
+
+.row { display: flex; gap: 10px; }
+/* "Every [2] weeks", read as one line. */
+label.every { display: flex; align-items: center; gap: 8px; flex-direction: row; }
+label.every input[type="number"] { width: 72px; flex: 0 0 auto; margin: 0; }
+label.every span { color: var(--text); font-size: 15px; }
+.row > label { flex: 1; }
+
+/* ------------------------------------------------------------- sign in --- */
+
+.gate {
+    min-height: 100dvh;
+    display: grid;
+    place-items: center;
+    padding: 24px max(16px, env(safe-area-inset-right)) 24px max(16px, env(safe-area-inset-left));
+}
+.gate-card {
+    width: min(380px, 100%);
+    background: var(--panel);
+    border-radius: 20px;
+    box-shadow: var(--shadow-up);
+    padding: 34px 24px 26px;
+    text-align: center;
+}
+.gate-card h1 { margin-bottom: 6px; font-size: 26px; }
+.gate-card p { margin: 0 0 22px; font-size: 15px; }
+.gate-card input { text-align: center; margin-bottom: 14px; font-size: 17px; padding: 13px; }
+.gate-mark {
+    width: 72px;
+    height: 72px;
+    margin: 0 auto 16px;
+    display: block;
+    border-radius: 17px;
+    box-shadow: 0 6px 18px rgba(0, 0, 0, 0.14);
+}
+
+/* ------------------------------------------------------------- chrome ---- */
+
+/* A large title on the page's own background, as in iOS, over a blurred bar
+   once the page scrolls under it. */
+.topbar {
+    position: sticky;
+    top: 0;
+    z-index: 20;
+    padding: max(12px, env(safe-area-inset-top)) max(16px, env(safe-area-inset-right)) 10px max(16px, env(safe-area-inset-left));
+    background: var(--material);
+    backdrop-filter: saturate(180%) blur(20px);
+    -webkit-backdrop-filter: saturate(180%) blur(20px);
+    border-bottom: 0.5px solid var(--line);
+}
+:root[data-holiday] .topbar { background: color-mix(in srgb, var(--accent) 6%, var(--material)); }
+.topbar-row { display: flex; align-items: center; justify-content: space-between; gap: 10px; min-height: 38px; }
+#view-title { font-size: 30px; line-height: 1.15; }
+
+/* The stepper: a pill of its own, the period in the middle. */
+.weeknav {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 4px;
+    margin-top: 8px;
+    padding: 2px;
+    background: var(--fill);
+    border-radius: 11px;
+}
+.weeknav span { font-size: 15px; font-weight: 600; color: var(--text); font-variant-numeric: tabular-nums; }
+.weeknav .icon-btn { font-size: 24px; line-height: 1; padding: 2px 16px; min-height: 34px; }
+
+main {
+    padding: 14px max(16px, env(safe-area-inset-right)) 0 max(16px, env(safe-area-inset-left));
+    /* Clears the fixed tab bar plus the home indicator below it. */
+    padding-bottom: calc(76px + env(safe-area-inset-bottom));
+    max-width: 720px;
+    margin: 0 auto;
+}
+
+.actions { display: flex; gap: 10px; align-items: center; margin-bottom: 14px; }
+.actions input[type="search"] { flex: 1; }
+#meal-bar input { flex: 1; min-width: 0; }
+#btn-search-meals.is-active { background: var(--btn-top); color: var(--on-primary); border-color: transparent; }
+#btn-random { display: inline-flex; align-items: center; }
+
+.tabbar {
+    position: fixed;
+    left: 0; right: 0; bottom: 0;
+    z-index: 30;
+    display: flex;
+    padding: 4px max(6px, env(safe-area-inset-right)) calc(4px + env(safe-area-inset-bottom)) max(6px, env(safe-area-inset-left));
+    background: var(--material);
+    backdrop-filter: saturate(180%) blur(20px);
+    -webkit-backdrop-filter: saturate(180%) blur(20px);
+    border-top: 0.5px solid var(--line);
+}
+.brand { display: none; }
+.tab {
+    flex: 1;
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    gap: 3px;
+    background: none;
+    border: 0;
+    border-radius: 0;
+    color: #8e8e93;
+    font-size: 10.5px;
+    font-weight: 500;
+    letter-spacing: 0;
+    padding: 5px 0 3px;
+    min-height: 49px;
+}
+.tab .tab-icon { width: 25px; height: 25px; display: block; }
+.btn-icon { width: 16px; height: 16px; vertical-align: -3px; margin-right: 5px; }
+.tab.is-active { color: var(--accent); }
+.tab:active:not(:disabled) { opacity: 1; }
+
+
+/* ------------------------------------------------------------- empties --- */
+
+.empty {
+    text-align: center;
+    color: var(--muted);
+    font-size: 15px;
+    padding: 40px 24px;
+}
+.empty strong { display: block; color: var(--text); margin-bottom: 6px; font-size: 19px; font-family: var(--font-display); font-weight: 700; }
+
+/* ------------------------------------------------------------- dialogs --- */
+
+dialog {
+    border: 0;
+    padding: 0;
+    background: transparent;
+    width: min(460px, 100%);
+    max-width: 100%;
+    max-height: 92dvh;
+    /* Bottom sheet on a phone, which is where a thumb is. */
+    margin: auto auto 0;
+}
+dialog::backdrop { background: rgba(0, 0, 0, 0.32); }
+
+.sheet {
+    background: var(--panel);
+    border-radius: 14px 14px 0 0;
+    box-shadow: var(--shadow-up);
+    padding: 18px max(18px, env(safe-area-inset-right)) calc(16px + env(safe-area-inset-bottom)) max(18px, env(safe-area-inset-left));
+    max-height: 92dvh;
+    overflow-y: auto;
+}
+.sheet-head { display: flex; align-items: center; justify-content: space-between; gap: 12px; margin-bottom: 16px; }
+.sheet-head h3 { font-size: 20px; }
+.sheet-actions {
+    display: flex;
+    align-items: center;
+    gap: 10px;
+    margin-top: 18px;
+    padding-top: 14px;
+    border-top: 0.5px solid var(--line);
+}
+.sheet-actions button { min-height: 44px; padding-inline: 20px; }
+/* Apple's close button: a cross in a small grey circle. */
+.dialog-close {
+    flex: 0 0 auto;
+    display: grid;
+    place-items: center;
+    width: 30px;
+    height: 30px;
+    min-height: 30px;
+    padding: 0;
+    margin: 0;
+    border: 0;
+    border-radius: 50%;
+    background: var(--fill);
+    color: var(--muted);
+    font-size: 20px;
+    font-weight: 600;
+    line-height: 1;
+}
+
+.picker-list { margin-top: 12px; max-height: 52dvh; overflow-y: auto; }
+.picker-row {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 10px;
+    width: 100%;
+    text-align: left;
+    background: none;
+    border: 0;
+    border-bottom: 0.5px solid var(--line);
+    border-radius: 0;
+    color: var(--text);
+    padding: 13px 4px;
+    min-height: 50px;
+}
+.picker-row:active { background: var(--fill); opacity: 1; }
+.picker-row.is-current { color: var(--accent); }
+
+@media (min-width: 560px) {
+    dialog { margin: auto; }
+    .sheet { border-radius: 16px; padding-bottom: 18px; }
+}
+
+/* --------------------------------------------------------------- toast --- */
+
+.toast {
+    position: fixed;
+    left: 50%;
+    bottom: calc(86px + env(safe-area-inset-bottom));
+    transform: translateX(-50%);
+    z-index: 60;
+    background: rgba(30, 30, 32, 0.86);
+    backdrop-filter: blur(20px);
+    -webkit-backdrop-filter: blur(20px);
+    color: #ffffff;
+    font-size: 15px;
+    font-weight: 590;
+    padding: 11px 20px;
+    border-radius: 999px;
+    box-shadow: var(--shadow-up);
+    max-width: calc(100% - 32px);
+    text-align: center;
+}
+
+/* Touch screens get bigger targets, and hover effects that would otherwise
+   stick after a tap are turned off. */
+@media (pointer: coarse) {
+    button, .tab, .slot-row, .meal-card { min-height: 44px; }
+    button:hover:not(:disabled) { border-color: transparent; }
+}
+
+@media (prefers-reduced-motion: reduce) {
+    * { transition: none !important; animation: none !important; }
+}
+
+/* ===========================================================================
+   Landscape tablets — the way this is actually used.
+   ===========================================================================
+   A phone is tall and narrow, so the dock sits at the bottom and everything
+   is one column. An iPad held sideways is the opposite: about 1180x820 of
+   which the height is the scarce part. So the dock becomes a rail down the
+   left (vertical space back), the 720px cap comes off (horizontal space
+   used), and the lists that were one column become two or three.
+
+   900px rather than 768px: an iPad held upright is 810-834 wide and is still
+   better served by the phone layout. This is the landscape breakpoint. */
+
+
+@media (min-width: 900px) {
+    #app {
+        display: flex;
+        align-items: stretch;
+        min-height: 100dvh;
+    }
+
+    .content {
+        flex: 1;
+        min-width: 0;
+        /* A column of fixed header and scrolling body, so a view can ask to be
+           exactly the height of the screen rather than guessing at it with a
+           calc full of magic numbers. */
+        display: flex;
+        flex-direction: column;
+        height: 100dvh;
+    }
+
+    /* --- the dock becomes a rail --- */
+    .tabbar {
+        /* The nav comes after the content in the markup, because on a phone it
+           is a fixed dock where source order does not matter and putting it
+           last keeps the reading order sensible for a screen reader. In this
+           flex row it would land on the right, so it is pulled back. */
+        order: -1;
+        position: sticky;
+        top: 0;
+        left: auto;
+        right: auto;
+        bottom: auto;
+        align-self: flex-start;
+        flex: 0 0 230px;
+        width: 230px;
+        height: 100dvh;
+        flex-direction: column;
+        /* iPadOS's sidebar: the app's name at the top and the places under it. */
+        justify-content: flex-start;
+        gap: 2px;
+        padding: max(22px, env(safe-area-inset-top)) 12px calc(16px + env(safe-area-inset-bottom)) max(12px, env(safe-area-inset-left));
+        border-top: 0;
+        border-right: 0.5px solid var(--line);
+        background: var(--material);
+        overflow-y: auto;
+    }
+    .brand {
+        display: flex;
+        align-items: center;
+        gap: 10px;
+        padding: 0 10px 18px;
+        font-family: var(--font-display);
+        font-size: 21px;
+        font-weight: 700;
+        letter-spacing: -0.02em;
+    }
+    .brand img { width: 30px; height: 30px; border-radius: 7px; }
+    .tab {
+        flex: 0 0 auto;
+        flex-direction: row;
+        justify-content: flex-start;
+        gap: 12px;
+        height: 44px;
+        min-height: 44px;
+        padding: 0 12px;
+        font-size: 16px;
+        font-weight: 500;
+        color: var(--text);
+        border-radius: 10px;
+    }
+    .tab .tab-icon { font-size: inherit; color: var(--accent); }
+    .tab .tab-icon, .tab svg { width: 22px; height: 22px; }
+    .tab.is-active { background: var(--accent); color: var(--on-accent); font-weight: 600; }
+    .tab.is-active .tab-icon { color: var(--on-accent); }
+
+    /* --- the content column --- */
+    main {
+        flex: 1;
+        min-height: 0;
+        overflow-y: auto;
+        max-width: 1180px;
+        margin: 0;
+        padding: 6px 28px 32px;
+    }
+    .topbar { padding-inline: 28px; padding-top: max(18px, env(safe-area-inset-top)); padding-bottom: 14px; background: var(--bg); border-bottom-color: transparent; backdrop-filter: none; -webkit-backdrop-filter: none; }
+    :root[data-holiday] .topbar { background: transparent; }
+    .topbar-row { min-height: 40px; }
+    #view-title { font-size: 34px; }
+
+    /* The week stepper has room to sit beside the title rather than under it. */
+    .topbar { display: flex; align-items: center; gap: 24px; }
+    .topbar-row { flex: 1; }
+    .weeknav { margin-top: 0; min-width: 300px; }
+
+    /* Nothing is behind a dock any more, so the toast comes back down. */
+    .toast { bottom: 26px; }
+}
+
+/* --------------------------------------------------------------- themes -- */
+
+/* A holiday's motif beside the page title, and a large faint mark in the
+   corner. Both come from custom properties a theme sets and every other theme
+   clears, so there is nothing to undo when switching back to plain Blue. */
+#view-title::after {
+    content: var(--theme-motif, none);
+    margin-left: 0.4em;
+    font-size: 0.82em;
+}
+body::after {
+    content: var(--theme-mark, none);
+    position: fixed;
+    right: max(20px, env(safe-area-inset-right));
+    bottom: calc(92px + env(safe-area-inset-bottom));
+    font-size: 150px;
+    line-height: 1;
+    opacity: 0.09;
+    pointer-events: none;
+    /* Behind the cards rather than over them: it shows in the gaps, and never
+       sits on top of a meal name someone is trying to read. */
+    z-index: -1;
+}
+@media (min-width: 900px) {
+    body::after { bottom: 28px; right: 36px; font-size: 230px; }
+}
+
+.segmented.appearance { max-width: 380px; margin-bottom: 8px; }
+.theme-head { margin-top: 20px; }
+
+.theme-group-title {
+    font-family: var(--font);
+    font-size: 13px;
+    font-weight: 500;
+    letter-spacing: 0;
+    text-transform: uppercase;
+    color: var(--muted);
+    margin: 22px 0 8px;
+}
+.theme-group-title:first-of-type { margin-top: 6px; }
+
+.theme-grid {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 12px;
+}
+@media (min-width: 900px) {
+    .theme-grid { grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 14px; }
+}
+@media (min-width: 1280px) {
+    .theme-grid { grid-template-columns: repeat(4, minmax(0, 1fr)); }
+}
+
+.theme-card {
+    display: flex;
+    flex-direction: column;
+    gap: 8px;
+    padding: 0;
+    text-align: left;
+    color: var(--text);
+    background: none;
+    border: 0;
+    border-radius: var(--radius);
+    min-height: 0;
+}
+.theme-card:active:not(:disabled) { opacity: 0.7; }
+
+/* The miniature: the page's own look with the card's accent, or the look a
+   theme pins. The accent pair is set on each card by app.js. */
+.theme-preview {
+    --pv-bg: var(--bg);
+    --pv-panel: var(--panel);
+    --pv-text: var(--text);
+    --pv-muted: var(--muted);
+    --pv-accent: var(--pv-accent-l);
+    --pv-on: var(--pv-on-l);
+    position: relative;
+    display: flex;
+    flex-direction: column;
+    gap: 8px;
+    height: 96px;
+    padding: 10px;
+    background: var(--pv-bg);
+    border: 0.5px solid var(--line);
+    border-radius: 12px;
+    overflow: hidden;
+}
+@media (prefers-color-scheme: dark) {
+    :root:not([data-scheme="light"]) .theme-preview { --pv-accent: var(--pv-accent-d); --pv-on: var(--pv-on-d); }
+}
+:root[data-scheme="dark"] .theme-preview { --pv-accent: var(--pv-accent-d); --pv-on: var(--pv-on-d); }
+.theme-preview.tp-light { --pv-bg: #f2f2f7; --pv-panel: #ffffff; --pv-text: #000000; --pv-muted: #6e6e73; --pv-accent: var(--pv-accent-l); --pv-on: var(--pv-on-l); }
+.theme-preview.tp-dark { --pv-bg: #000000; --pv-panel: #1c1c1e; --pv-text: #ffffff; --pv-muted: #98989f; --pv-accent: var(--pv-accent-d); --pv-on: var(--pv-on-d); }
+.tp-panel {
+    display: flex;
+    flex-direction: column;
+    gap: 1px;
+    padding: 6px 9px;
+    background: var(--pv-panel);
+    border-radius: 8px;
+    width: 72%;
+}
+.tp-day { font-size: 9.5px; font-weight: 600; color: var(--pv-muted); }
+.tp-meal { font-size: 13px; font-weight: 700; color: var(--pv-accent); }
+.tp-button {
+    align-self: flex-start;
+    font-size: 10px;
+    font-weight: 650;
+    padding: 4px 11px;
+    border-radius: 999px;
+    background: var(--pv-accent);
+    color: var(--pv-on);
+}
+.tp-mark {
+    position: absolute;
+    right: 8px;
+    bottom: 4px;
+    font-size: 30px;
+    line-height: 1;
+}
+.theme-card.is-active .theme-preview { box-shadow: 0 0 0 2.5px var(--accent); border-color: transparent; }
+
+.theme-label { display: flex; flex-direction: column; gap: 1px; padding: 0 4px; }
+.theme-name { font-weight: 600; font-size: 14.5px; }
+.theme-note { font-size: 12px; color: var(--muted); }
+.theme-card.is-active .theme-name::after {
+    content: '  ✓';
+    color: var(--accent);
+}
+
+
+/* =============================================================== the hub == */
+
+/* A card for anything that is not a day or a meal: the Today panels and the
+   settings sections. The same surface as the day cards, so the app reads as
+   one thing rather than two designs side by side. */
+.panel-card {
+    background: var(--panel);
+    border-radius: var(--radius);
+    box-shadow: var(--shadow);
+    padding: 16px 18px;
+    margin-bottom: 14px;
+    min-width: 0;
+}
+.panel-head { display: flex; align-items: center; justify-content: space-between; gap: 12px; margin-bottom: 8px; }
+.panel-head h2 { font-size: 20px; }
+.panel-label {
+    font-family: var(--font);
+    font-size: 13px;
+    font-weight: 600;
+    letter-spacing: 0;
+    text-transform: uppercase;
+    color: var(--muted);
+    margin: 0 0 8px;
+}
+
+/* --- a two- or three-way switch, for the Meals views and the units --- */
+/* iOS's segmented control: a grey track, the chosen segment raised in white. */
+.segmented {
+    display: flex;
+    gap: 2px;
+    padding: 2px;
+    margin-bottom: 14px;
+    background: var(--fill);
+    border-radius: 9px;
+}
+.segmented button {
+    flex: 1;
+    background: transparent;
+    border: 0;
+    border-radius: 7px;
+    padding: 6px 10px;
+    color: var(--text);
+    font-size: 14px;
+    font-weight: 500;
+    min-height: 32px;
+}
+.segmented button:active:not(:disabled) { opacity: 0.6; }
+.segmented button.is-active {
+    background: var(--selected);
+    color: var(--text);
+    font-weight: 600;
+    box-shadow: 0 3px 8px rgba(0, 0, 0, 0.12), 0 3px 1px rgba(0, 0, 0, 0.04);
+}
+.segmented.compact { display: inline-flex; margin: 12px 0 0; }
+.segmented.compact button { flex: 0 0 auto; min-width: 58px; }
+
+
+/* ---------------------------------------------------------- settings --- */
+
+.settings-grid { display: grid; gap: 14px; }
+.settings-grid .panel-card { margin-bottom: 0; }
+
+.member-row {
+    display: flex;
+    align-items: center;
+    gap: 12px;
+    width: 100%;
+    text-align: left;
+    background: none;
+    border: 0;
+    border-top: 0.5px solid var(--line);
+    border-radius: 0;
+    color: var(--text);
+    padding: 10px 2px;
+    min-height: 54px;
+}
+.member-row:first-child { border-top: 0; }
+.member-row:active { opacity: 1; background: var(--fill); }
+.member-name { flex: 1; font-weight: 600; }
+
+.avatar {
+    flex: 0 0 auto;
+    display: inline-grid;
+    place-items: center;
+    width: 36px;
+    height: 36px;
+    border-radius: 50%;
+    font-weight: 600;
+    font-size: 15px;
+    letter-spacing: 0;
+}
+
+.swatches { border: 0; padding: 0; margin: 0 0 14px; display: flex; flex-wrap: wrap; gap: 10px; }
+.swatches legend { color: var(--muted); font-size: 13px; font-weight: 500; padding: 0 0 8px; }
+.swatch { margin: 0; cursor: pointer; }
+.swatch input { position: absolute; opacity: 0; pointer-events: none; }
+.swatch-dot { display: block; width: 34px; height: 34px; border-radius: 50%; }
+.swatch input:checked + .swatch-dot { box-shadow: 0 0 0 3px var(--panel), 0 0 0 5px var(--text); }
+.swatch input:focus-visible + .swatch-dot { outline: 2px solid var(--accent); outline-offset: 4px; }
+
+#place-results { margin-top: 6px; }
+
+@media (min-width: 900px) {
+    .settings-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); align-items: start; margin-bottom: 14px; }
+    .segmented:not(.compact) { max-width: 460px; }
+}
+

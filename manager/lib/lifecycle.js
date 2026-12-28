@@ -73,6 +73,17 @@ export const UNITS = {
         buildable: ['mealplan'],
         data: 'the family, the calendar, the chores, the meal library and every week that has been planned',
     },
+    aliases: {
+        label: 'Email Aliases',
+        profile: 'aliases',
+        services: ['aliases'],
+        containers: ['quickstart-home-aliases'],
+        primary: 'quickstart-home-aliases',
+        volumes: ['quickstart-home-aliases-data'],
+        images: ['quickstart-home/aliases'],
+        buildable: ['aliases'],
+        data: 'its Cloudflare token, the notes on your aliases and the names of the inboxes. The aliases themselves are in Cloudflare and keep forwarding',
+    },
 };
 
 export const unitFor = (key) => UNITS[key] ?? null;

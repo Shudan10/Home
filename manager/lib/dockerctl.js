@@ -36,8 +36,9 @@ const TUNNEL_CONTAINER = process.env.TUNNEL_CONTAINER || 'quickstart-home-tunnel
 const NEXTCLOUD_CONTAINER = process.env.NEXTCLOUD_CONTAINER || 'quickstart-home-nextcloud';
 const JELLYFIN_CONTAINER = process.env.JELLYFIN_CONTAINER || 'quickstart-home-jellyfin';
 const MEALPLAN_CONTAINER = process.env.MEALPLAN_CONTAINER || 'quickstart-home-mealplan';
+const ALIASES_CONTAINER = process.env.ALIASES_CONTAINER || 'quickstart-home-aliases';
 
-export { MANAGER_CONTAINER, TUNNEL_CONTAINER, NEXTCLOUD_CONTAINER, JELLYFIN_CONTAINER, MEALPLAN_CONTAINER };
+export { MANAGER_CONTAINER, TUNNEL_CONTAINER, NEXTCLOUD_CONTAINER, JELLYFIN_CONTAINER, MEALPLAN_CONTAINER, ALIASES_CONTAINER };
 
 /**
  * Every container this stack can run, in the order worth reading them.
@@ -55,6 +56,7 @@ export const STACK_CONTAINERS = [
     { key: 'nextcloud-imaginary', label: 'nextcloud previews', name: 'quickstart-home-nextcloud-imaginary' },
     { key: 'jellyfin', label: 'jellyfin', name: JELLYFIN_CONTAINER },
     { key: 'mealplan', label: 'family hub', name: MEALPLAN_CONTAINER },
+    { key: 'aliases', label: 'email aliases', name: ALIASES_CONTAINER },
     { key: 'tunnel', label: 'cloudflare tunnel', name: TUNNEL_CONTAINER },
     { key: 'mullvad', label: 'mullvad exit node', name: 'quickstart-home-mullvad' },
     { key: 'manager', label: 'control panel', name: MANAGER_CONTAINER },

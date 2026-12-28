@@ -1,0 +1,14 @@
+{
+  "name": "quickstart-home-aliases",
+  "version": "1.0.0",
+  "private": true,
+  "description": "Email aliases for a personal home server: Hide My Email on your own domain, through Cloudflare Email Routing.",
+  "type": "module",
+  "main": "server.js",
+  "engines": {
+    "node": ">=22"
+  },
+  "scripts": {
+    "start": "node server.js"
+  }
+}

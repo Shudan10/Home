@@ -73,6 +73,18 @@ export const APPS = {
             web: { port: 8080, label: 'Family Hub web', hostPort: 8083 },
         },
     },
+
+    aliases: {
+        label: 'Email Aliases',
+        // Built here from aliases/, like Family Hub, and updated with the panel.
+        profile: 'aliases',
+        services: ['aliases'],
+        container: 'quickstart-home-aliases',
+        publish: { hostname: 'aliases', port: 8080 },
+        ports: {
+            web: { port: 8080, label: 'Email Aliases web', hostPort: 8084 },
+        },
+    },
 };
 
 export const DEFAULT_APPS_CONFIG = {
@@ -128,6 +140,11 @@ export const DEFAULT_APPS_CONFIG = {
         enabled: false,
         publish: { web: true },
         hostPort: 8083,
+    },
+    aliases: {
+        enabled: false,
+        publish: { web: true },
+        hostPort: 8084,
     },
 };
 
@@ -451,6 +468,27 @@ export function validateAppsConfig(input, { lockedAdminUser = null } = {}) {
         cfg.mealplan.hostPort = mport;
     }
 
+    // --- Email Aliases ---
+    const al = input.aliases ?? {};
+    cfg.aliases.enabled = Boolean(al.enabled);
+    cfg.aliases.publish = { web: al.publish?.web !== false };
+    const aport = Number(al.hostPort ?? DEFAULT_APPS_CONFIG.aliases.hostPort);
+    const ataken = reservedHostPorts().get(aport);
+    const aclash = [
+        cfg.nextcloud.publish.web && aport === Number(cfg.nextcloud.hostPort) ? 'Nextcloud' : null,
+        cfg.jellyfin.publish.web && aport === Number(cfg.jellyfin.hostPort) ? 'Jellyfin' : null,
+        cfg.mealplan.publish.web && aport === Number(cfg.mealplan.hostPort) ? 'Family Hub' : null,
+    ].find(Boolean);
+    if (!Number.isInteger(aport) || aport < 1024 || aport > 65535) {
+        errors.push('Email Aliases port must be between 1024 and 65535.');
+    } else if (aclash && cfg.aliases.publish.web) {
+        errors.push(`Port ${aport} is where ${aclash} is published, so Email Aliases cannot take it too.`);
+    } else if (ataken && cfg.aliases.publish.web) {
+        errors.push(`Port ${aport} is already used by ${ataken}, so Email Aliases cannot start on it. Pick another one, for example ${aport + 1}.`);
+    } else {
+        cfg.aliases.hostPort = aport;
+    }
+
     return { cfg, errors };
 }
 
@@ -505,6 +543,7 @@ export function ensureSecrets() {
         // Signs Meal Plan's session cookies. Separate from the panel's on
         // purpose; see the comment on its SESSION_SECRET in docker-compose.yml.
         MEALPLAN_SESSION_SECRET: () => randomSecret(32),
+        ALIASES_SESSION_SECRET: () => randomSecret(32),
     };
     for (const [key, make] of Object.entries(need)) {
         if (!env[key]) updates[key] = make();
@@ -554,7 +593,7 @@ export function renderAppsPortsOverride(cfg) {
         '# mounted, and whether a GPU is passed through.',
     ];
     const blocks = [];
-    const published = { nextcloud: [], jellyfin: [], mealplan: [] };
+    const published = { nextcloud: [], jellyfin: [], mealplan: [], aliases: [] };
 
     if (composeDefines('nextcloud')) {
         blocks.push('  nextcloud:');
@@ -625,6 +664,17 @@ export function renderAppsPortsOverride(cfg) {
         if (cfg.mealplan.publish.web) {
             blocks.push(`      - "0.0.0.0:${cfg.mealplan.hostPort}:8080/tcp"`);
             published.mealplan = [cfg.mealplan.hostPort];
+        } else {
+            blocks.push('      []');
+        }
+    }
+
+    if (composeDefines('aliases')) {
+        blocks.push('  aliases:');
+        blocks.push('    ports:');
+        if (cfg.aliases.publish.web) {
+            blocks.push(`      - "0.0.0.0:${cfg.aliases.hostPort}:8080/tcp"`);
+            published.aliases = [cfg.aliases.hostPort];
         } else {
             blocks.push('      []');
         }
@@ -790,14 +840,16 @@ export async function syncTrustedDomains(docker, cfg, onLine = () => {}) {
 
 /** The Docker Hub tag an app is made from. */
 async function upstreamImage(name, docker) {
-    if (name === 'mealplan') {
-        // Family Hub's FROM names an exact Node and Alpine, so this only finds
-        // that tag rebuilt upstream -- security fixes underneath. Moving to a
-        // newer Node is a change to its Dockerfile, which comes with the panel.
-        const file = path.join(path.dirname(COMPOSE_FILE), 'familyhub', 'Dockerfile');
+    if (name === 'mealplan' || name === 'aliases') {
+        // Family Hub's and Email Aliases' FROM names an exact Node and Alpine,
+        // so this only finds that tag rebuilt upstream -- security fixes
+        // underneath. Moving to a newer Node is a change to the Dockerfile,
+        // which comes with the panel.
+        const dir = name === 'mealplan' ? 'familyhub' : 'aliases';
+        const file = path.join(path.dirname(COMPOSE_FILE), dir, 'Dockerfile');
         const from = resolveFrom(fs.readFileSync(file, 'utf8'), readEnvFile());
         if (from) return from;
-        throw new Error('Could not read the image Family Hub is built on from its Dockerfile.');
+        throw new Error(`Could not read the image ${APPS[name].label} is built on from its Dockerfile.`);
     }
     if (name === 'nextcloud') {
         // Read from the Dockerfile rather than written down here a second time,
@@ -857,7 +909,7 @@ export function resolveFrom(dockerfile, env = {}) {
 function imageVersions(name, env, labels) {
     if (name === 'nextcloud') return [['PHP', env.PHP_VERSION], ['Nextcloud', env.NEXTCLOUD_VERSION]];
     if (name === 'jellyfin') return [['Jellyfin', labels['org.opencontainers.image.version']]];
-    if (name === 'mealplan') return [['Node', env.NODE_VERSION]];
+    if (name === 'mealplan' || name === 'aliases') return [['Node', env.NODE_VERSION]];
     return [];
 }
 

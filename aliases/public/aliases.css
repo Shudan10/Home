@@ -1,0 +1,105 @@
+/* Email Aliases' own pieces, over the shared look in style.css. */
+
+/* ---------------------------------------------------------------- setup -- */
+
+.setup-card { width: min(520px, 100%); text-align: left; }
+.setup-card h1, .setup-card .gate-mark { text-align: center; }
+.setup-card h1 { margin-bottom: 14px; }
+.setup-step { display: grid; gap: 12px; }
+.setup-step > p { margin: 0; font-size: 15px; }
+.setup-steps { margin: 0; padding-left: 20px; line-height: 1.55; font-size: 14.5px; }
+.setup-steps li + li { margin-top: 6px; }
+.setup-steps ul { margin: 6px 0 0; padding-left: 18px; color: var(--text); font-weight: 600; }
+.setup-steps a { color: var(--accent); }
+.setup-example { margin: 0; color: var(--accent); font-weight: 600; font-size: 14px; overflow-wrap: anywhere; }
+.setup-step label { margin-bottom: 0; }
+
+/* ---------------------------------------------------------------- aliases -- */
+
+.list-card { padding-top: 12px; padding-bottom: 6px; }
+.list-card .panel-label { margin-bottom: 2px; }
+.alias-row {
+    display: flex;
+    align-items: center;
+    gap: 12px;
+    width: 100%;
+    padding: 10px 2px;
+    min-height: 58px;
+    text-align: left;
+    color: var(--text);
+    background: none;
+    border: 0;
+    border-top: 0.5px solid var(--line);
+    border-radius: 0;
+}
+.alias-row:first-of-type { border-top: 0; }
+.alias-row:active:not(:disabled) { opacity: 1; background: var(--fill); }
+.alias-badge {
+    flex: 0 0 auto;
+    display: grid;
+    place-items: center;
+    width: 36px;
+    height: 36px;
+    border-radius: 9px;
+    background: var(--tint);
+    color: var(--accent);
+    font-weight: 700;
+    font-size: 16px;
+}
+.alias-main { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 1px; }
+.alias-label { font-weight: 600; font-size: 16px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.alias-sub { color: var(--muted); font-size: 13.5px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.alias-to { flex: 0 1 auto; max-width: 30%; color: var(--muted); font-size: 13px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.chevron { color: var(--faint); font-size: 22px; line-height: 1; }
+.alias-row.is-off .alias-badge { background: var(--fill); color: var(--muted); }
+.alias-row.is-off .alias-label { color: var(--muted); }
+@media (max-width: 480px) { .alias-to { display: none; } }
+
+/* The address in the sheet: big enough to read out, with Copy beside it. */
+.alias-address {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    justify-content: space-between;
+    gap: 8px 12px;
+    margin-bottom: 16px;
+    padding: 12px 14px;
+    border-radius: 12px;
+    background: var(--tint);
+}
+#alias-address { font-size: 17px; font-weight: 650; color: var(--accent); overflow-wrap: anywhere; }
+.alias-address-actions { display: flex; gap: 8px; }
+button.mini { font-size: 14px; padding: 6px 12px; min-height: 34px; }
+
+/* --------------------------------------------------------------- inboxes -- */
+
+.inbox-row {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 6px 12px;
+    padding: 10px 0;
+    border-top: 0.5px solid var(--line);
+}
+.inbox-row:first-child { border-top: 0; }
+.inbox-main { flex: 1 1 220px; min-width: 0; display: flex; flex-direction: column; gap: 2px; }
+.inbox-name {
+    font-weight: 600;
+    padding: 4px 8px !important;
+    margin-left: -8px;
+    background: transparent !important;
+    width: auto !important;
+    max-width: 100%;
+}
+.inbox-name:focus { background: var(--fill) !important; }
+.inbox-email { color: var(--muted); font-size: 14px; overflow-wrap: anywhere; }
+.inbox-status { font-size: 13px; font-weight: 600; padding: 3px 10px; border-radius: 999px; }
+.inbox-status.is-ok { color: #248a3d; background: color-mix(in srgb, #34c759 16%, transparent); }
+.inbox-status.is-wait { color: #b25000; background: color-mix(in srgb, #ff9500 16%, transparent); }
+.inbox-form { display: flex; flex-wrap: wrap; gap: 10px; }
+.inbox-form input { flex: 1 1 200px; min-width: 0; }
+
+/* -------------------------------------------------------------- settings -- */
+
+.segmented.appearance { max-width: 380px; margin-bottom: 8px; }
+.view .panel-card p { margin-top: 0; }

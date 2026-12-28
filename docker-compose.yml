@@ -181,6 +181,31 @@ services:
       driver: json-file
       options: { max-size: "10m", max-file: "3" }
 
+  # ---- Email Aliases --------------------------------------------------------
+  # Built from aliases/ in this repository, like Family Hub. Hide My Email on
+  # the family's own domain, through Cloudflare Email Routing: it keeps a
+  # Cloudflare token in its volume, so it refuses everything until the panel
+  # has set its password.
+  aliases:
+    image: quickstart-home/aliases:1
+    build:
+      context: ./aliases
+    container_name: quickstart-home-aliases
+    hostname: aliases
+    profiles: ["aliases"]
+    restart: unless-stopped
+    environment:
+      ALIASES_PASSWORD_HASH: ${ALIASES_PASSWORD_HASH:-}
+      # Its own secret, for the same reason as Family Hub's.
+      SESSION_SECRET: ${ALIASES_SESSION_SECRET:-}
+    volumes:
+      - aliases-data:/data
+    networks:
+      - home
+    logging:
+      driver: json-file
+      options: { max-size: "5m", max-file: "2" }
+
   # ---- The panel ------------------------------------------------------------
   manager:
     image: quickstart-home/manager:1
@@ -302,6 +327,10 @@ volumes:
     name: quickstart-home-jellyfin-cache
   mealplan-data:
     name: quickstart-home-mealplan-data
+  # Email Aliases' Cloudflare token, the notes and the inbox names. The aliases
+  # themselves live in Cloudflare and survive losing this.
+  aliases-data:
+    name: quickstart-home-aliases-data
   # The exit node's sign-in to your tailnet, so a restart or a new location
   # does not mean signing in again.
   mullvad-tailscale:

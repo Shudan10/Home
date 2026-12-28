@@ -62,6 +62,14 @@ export const SERVICES = [
         note: "Family Hub has its own family password. On a phone, open the address and use Add to Home Screen. Make the iPhone calendar link from this address, under Family Hub's Settings, and it updates away from home too.",
     },
     {
+        key: 'aliases',
+        label: 'Email Aliases',
+        detail: 'Hide My Email on your own domain.',
+        origin: appOrigin('aliases'),
+        app: 'aliases',
+        note: 'Email Aliases has its own password. On a phone, open the address and use Add to Home Screen, so a new alias is a tap away when a site asks for your email.',
+    },
+    {
         key: 'panel',
         label: 'This control panel',
         detail: 'Everything on this page, from anywhere.',
@@ -132,6 +140,9 @@ const PANEL_NEEDS_PASSWORD =
 export function blockedReason(key, origin = null) {
     if ((key === 'panel' || (key === 'custom' && origin && isPanelOrigin(origin))) && !authConfigured()) {
         return PANEL_NEEDS_PASSWORD;
+    }
+    if (key === 'aliases' && !(readEnvFile().ALIASES_PASSWORD_HASH || '').trim()) {
+        return 'Email Aliases has no password yet. Set one under Email Aliases, Settings, then publish it.';
     }
     if (key === 'mealplan' && !(readEnvFile().MEALPLAN_PASSWORD_HASH || '').trim()) {
         return 'Family Hub has no family password yet, so on the internet anyone who found the address could read and change your calendar and plans. Set one under Family Hub, Settings, then publish it.';

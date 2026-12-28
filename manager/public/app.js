@@ -992,6 +992,7 @@ const SERVICE_NAMES = {
     nextcloud: 'Nextcloud',
     jellyfin: 'Jellyfin',
     mealplan: 'Family Hub',
+    aliases: 'Email Aliases',
 };
 
 for (const input of document.querySelectorAll('[data-service]')) {
@@ -1352,11 +1353,12 @@ const formFields = (name) =>
         nextcloud: ['nextcloud-pub-web', 'nextcloud-port', 'nextcloud-user', 'nextcloud-domains'],
         jellyfin: ['jellyfin-pub-web', 'jellyfin-port', 'jellyfin-hwaccel'],
         mealplan: ['mealplan-pub-web', 'mealplan-port'],
+        aliases: ['aliases-pub-web', 'aliases-port'],
     })[name] ?? [];
 
 // Spelled out rather than built from APP_KEYS, which is declared further down
 // and would not exist yet when this line runs.
-const FORM_NAMES = ['nextcloud', 'jellyfin', 'mealplan'];
+const FORM_NAMES = ['nextcloud', 'jellyfin', 'mealplan', 'aliases'];
 
 function setFormDirty(name, dirty) {
     if (dirty) dirtyForms.add(name);
@@ -1429,7 +1431,15 @@ async function loadApps() {
         $('mealplan-port').value = c.mealplan?.hostPort ?? 8083;
     }
     renderAppState('mealplan', r.apps.mealplan);
-    loadMealPlanPassword();
+    loadAppPassword('mealplan');
+
+    // --- Email Aliases ---
+    if (!isDirty('aliases')) {
+        $('aliases-pub-web').checked = c.aliases?.publish?.web !== false;
+        $('aliases-port').value = c.aliases?.hostPort ?? 8084;
+    }
+    renderAppState('aliases', r.apps.aliases);
+    loadAppPassword('aliases');
 
     // Everything above was drawn from the addresses known right now.
     appLinkInputs = appLinkSignature();
@@ -1441,7 +1451,7 @@ async function loadApps() {
 }
 
 /** Every app with a tab of its own. The loops below are driven by this. */
-const APP_KEYS = ['nextcloud', 'jellyfin', 'mealplan'];
+const APP_KEYS = ['nextcloud', 'jellyfin', 'mealplan', 'aliases'];
 
 /**
  * The ways in to an app: the one on this network, and the one from outside.
@@ -1680,6 +1690,7 @@ const APP_LINK_COPY = {
     nextcloud: 'Not installed yet. Installing builds it and leaves it switched off.',
     jellyfin: 'Not installed yet. Installing downloads the image and leaves it switched off.',
     mealplan: 'Not installed yet. Installing builds it and leaves it switched off.',
+    aliases: 'Not installed yet. Installing builds it and leaves it switched off.',
 };
 
 function renderAppLink(name, state) {
@@ -1815,10 +1826,10 @@ function renderAppState(name, state) {
         }
     }
 
-    if (name === 'mealplan') {
+    if (name === 'mealplan' || name === 'aliases') {
         renderAppLink(name, state);
 
-        const build = $('mealplan-build');
+        const build = $(`${name}-build`);
         build.textContent = state.build?.builtAt
             ? `Built ${new Date(state.build.builtAt).toLocaleString()}.`
             : 'Not built yet.';
@@ -1943,11 +1954,11 @@ $('jellyfin-media-list').addEventListener('click', (event) => {
 });
 
 function collectAppConfig(name) {
-    if (name === 'mealplan') {
+    if (name === 'mealplan' || name === 'aliases') {
         return {
-            enabled: Boolean(appsState?.config?.mealplan?.enabled),
-            publish: { web: $('mealplan-pub-web').checked },
-            hostPort: Number($('mealplan-port').value),
+            enabled: Boolean(appsState?.config?.[name]?.enabled),
+            publish: { web: $(`${name}-pub-web`).checked },
+            hostPort: Number($(`${name}-port`).value),
         };
     }
     if (name === 'jellyfin') {
@@ -2100,48 +2111,61 @@ for (const name of APP_KEYS) {
     });
 }
 
-// --- meal plan: family password and branch list ---
+// --- Family Hub's and Email Aliases' own passwords ---
+
+const PASSWORD_COPY = {
+    mealplan: {
+        set: 'A family password is set.',
+        unset: 'No password is set, so anyone who can reach Family Hub can change the calendar and the week. Set one.',
+        label: 'Family Hub',
+    },
+    aliases: {
+        set: 'A password is set.',
+        unset: 'No password is set, so Email Aliases refuses to work. Set one to start using it.',
+        label: 'Email Aliases',
+    },
+};
 
 /** Whether a password is set, which is the thing worth knowing here -- the hash
  *  itself is never sent back out. */
-async function loadMealPlanPassword() {
-    const note = $('mealplan-pass-state');
+async function loadAppPassword(name) {
+    const note = $(`${name}-pass-state`);
     try {
-        const { set } = await api('/api/apps/mealplan/password');
+        const { set } = await api(`/api/apps/${name}/password`);
         note.hidden = false;
         note.className = set ? 'verdict ok' : 'verdict bad';
-        note.textContent = set
-            ? 'A family password is set.'
-            : 'No password is set, so anyone who can reach Family Hub can change the calendar and the week. Set one.';
+        note.textContent = set ? PASSWORD_COPY[name].set : PASSWORD_COPY[name].unset;
     } catch {
         note.hidden = true;
     }
 }
 
-$('mealplan-password-save').addEventListener('click', async () => {
-    const field = $('mealplan-password');
-    const err = $('mealplan-password-error');
-    const button = $('mealplan-password-save');
-    err.hidden = true;
-    button.disabled = true;
-    try {
-        const r = await api('/api/apps/mealplan/password', {
-            method: 'POST',
-            body: { password: field.value },
-        });
-        field.value = '';
-        toast(r.restarting ? 'Password set. Family Hub is restarting.' : 'Password set.');
-        loadMealPlanPassword();
-        // Publishing it was waiting on this, so the tunnel form should know now
-        // rather than on the next reload.
-        loadTunnel().catch(() => {});
-    } catch (e) {
-        err.textContent = e.message;
-        err.hidden = false;
-    } finally {
-        button.disabled = false;
-    }
-});
+for (const name of ['mealplan', 'aliases']) {
+    $(`${name}-password-save`).addEventListener('click', async () => {
+        const field = $(`${name}-password`);
+        const err = $(`${name}-password-error`);
+        const button = $(`${name}-password-save`);
+        err.hidden = true;
+        button.disabled = true;
+        try {
+            const r = await api(`/api/apps/${name}/password`, {
+                method: 'POST',
+                body: { password: field.value },
+            });
+            field.value = '';
+            toast(r.restarting ? `Password set. ${PASSWORD_COPY[name].label} is restarting.` : 'Password set.');
+            loadAppPassword(name);
+            // Publishing it was waiting on this, so the tunnel form should know now
+            // rather than on the next reload.
+            loadTunnel().catch(() => {});
+        } catch (e) {
+            err.textContent = e.message;
+            err.hidden = false;
+        } finally {
+            button.disabled = false;
+        }
+    });
+}
 
 /*
  * Check first, then update -- the same two steps as the panel's own, for every
@@ -2249,6 +2273,7 @@ const UNINSTALL_COPY = {
     nextcloud: 'every file, photo and calendar stored in it',
     jellyfin: 'its library, artwork and watch history. Your media folders are mounted read-only and are left alone',
     mealplan: 'the family, its calendar and chores, the meal library and every week that has been planned',
+    aliases: 'its Cloudflare token, the notes on your aliases and the inbox names. The aliases themselves stay in Cloudflare and keep forwarding',
 };
 const uninstallCopy = (key) => UNINSTALL_COPY[key] ?? 'its data';
 
@@ -2453,7 +2478,7 @@ let tunnelState = null;
 
 // What the name box suggests for each service, so the obvious choice is one
 // keystroke away rather than a decision.
-const SUGGESTED_NAME = { nextcloud: 'cloud', jellyfin: 'media', mealplan: 'meals', panel: 'panel', custom: 'home' };
+const SUGGESTED_NAME = { nextcloud: 'cloud', jellyfin: 'media', mealplan: 'meals', aliases: 'aliases', panel: 'panel', custom: 'home' };
 
 async function loadTunnel() {
     try {
@@ -4619,7 +4644,7 @@ if ('serviceWorker' in navigator) {
  * until a check found one, never queued twice, the queue peek, the banner),
  * and the list cannot drift from the tabs.
  */
-const UPDATE_LABELS = { nextcloud: 'Nextcloud', jellyfin: 'Jellyfin', mealplan: 'Family Hub' };
+const UPDATE_LABELS = { nextcloud: 'Nextcloud', jellyfin: 'Jellyfin', mealplan: 'Family Hub', aliases: 'Email Aliases' };
 let appsCheckedAt = 0;
 
 const isInstalled = (name) => serviceState[name]?.installed !== false;

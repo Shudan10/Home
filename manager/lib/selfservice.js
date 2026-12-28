@@ -188,7 +188,7 @@ const REF_RE = /^(?!.*\.\.)[A-Za-z0-9._/-]{1,120}$/;
 // state, so it is not listed: wiping it would cost real work to get back. An
 // old proxy/ directory from before the tunnel is left where it is, for the
 // same reason -- it may hold certificates somebody wants to keep.
-const CODE_ITEMS = ['docker-compose.yml', 'manager', 'nextcloud', 'familyhub', 'uninstall.sh', 'dev.sh', 'README.md'];
+const CODE_ITEMS = ['docker-compose.yml', 'manager', 'nextcloud', 'familyhub', 'aliases', 'uninstall.sh', 'dev.sh', 'README.md'];
 
 const ghHeaders = {
     Accept: 'application/vnd.github+json',
@@ -441,6 +441,22 @@ if docker inspect quickstart-home-mealplan >/dev/null 2>&1; then
   fi
 fi
 
+# Email Aliases comes in aliases/ the same way, and is rebuilt the same way.
+if docker inspect quickstart-home-aliases >/dev/null 2>&1; then
+  step "Rebuilding Email Aliases"
+  if docker compose -f "$D/docker-compose.yml" --project-directory "$D" --profile aliases build aliases; then
+    if [ "$(docker inspect -f '{{.State.Running}}' quickstart-home-aliases 2>/dev/null)" = true ]; then
+      ${compose} --profile aliases up -d --no-deps --no-build aliases \\
+        || echo "  Email Aliases built, but did not restart on it. Restarting it from its page picks up the new version."
+    else
+      ${compose} --profile aliases create --no-build aliases \\
+        || echo "  Email Aliases built, but its stopped container was not replaced. Its Update button does that."
+    fi
+  else
+    echo "  Email Aliases did not build, so it keeps running the version it had. Its Update button tries again."
+  fi
+fi
+
 step "Restarting the panel"
 echo "result=ok" >> "$S"
 ${compose} up -d --force-recreate manager || {
@@ -476,6 +492,7 @@ const CONTAINERS = [
     'quickstart-home-nextcloud-imaginary',
     'quickstart-home-jellyfin',
     'quickstart-home-mealplan',
+    'quickstart-home-aliases',
     // From before the tunnel; gone on most installs, harmless when it is.
     'quickstart-home-proxy',
     // The panel's other helpers. They remove themselves when they finish, so
@@ -505,6 +522,7 @@ const VOLUMES = [
     'quickstart-home-jellyfin-config',
     'quickstart-home-jellyfin-cache',
     'quickstart-home-mealplan-data',
+    'quickstart-home-aliases-data',
     'quickstart-home-mullvad-tailscale',
 ];
 

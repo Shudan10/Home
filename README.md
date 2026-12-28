@@ -10,7 +10,8 @@ curl -fsSL https://raw.githubusercontent.com/Shudan10/Home/main/install.sh | bas
 It installs Docker if it is missing, sets up the control panel, prints a
 password, and stops. Nothing else is installed until you ask for it.
 
-Today it carries **Nextcloud**, **Jellyfin** and **Family Hub** (the family board that grew out of Meal Plan),
+Today it carries **Nextcloud**, **Jellyfin**, **Family Hub** (the family board that grew out of Meal Plan)
+and **Email Aliases** (your own Hide My Email),
 and puts them on your own domain through a **Cloudflare Tunnel**.
 More apps will be added.
 
@@ -40,6 +41,15 @@ alter or delete your library. It checks each folder exists before saving —
 Docker's own response to a path that is not there is to create an empty one and
 mount that, which turns a typo into an empty library and a stray root-owned
 directory. If the machine has a GPU, one checkbox hands it over for transcoding.
+
+**Email Aliases** — Hide My Email on your own domain. One tap makes an
+address like `quiet.river42@hide.yourdomain.com` that forwards to a real inbox,
+through Cloudflare Email Routing; each person's aliases can go to their own
+inbox, and one that starts getting spam is switched off or deleted. Aliases go
+on a subdomain, so they never get in the way of email the domain already has.
+It needs a Cloudflare token of its own, which can manage email routing and
+nothing else, and refuses to work until the panel has set its password.
+Forwarding only: replies come from your real address.
 
 **Tunnel and domains** — your apps on a domain you own, like
 `meals.yourdomain.com`, through a Cloudflare Tunnel. A small connector on this
@@ -191,9 +201,10 @@ app's: Check all apps, an Update button per app, and Update all, which lines
 them up in the Update Queue one after another (and says first if one of them
 is a new major version, which cannot be rolled back).
 
-Family Hub is part of this repository (`familyhub/`), so a new version of it
-comes with the panel's update, which rebuilds it when it is installed. Its own
-Update button only rebuilds it on a newer Node image underneath.
+Family Hub and Email Aliases are part of this repository (`familyhub/`,
+`aliases/`), so a new version of either comes with the panel's update, which
+rebuilds it when it is installed. Their own Update buttons only rebuild them on
+a newer Node image underneath.
 
 ## Where things live
 
@@ -204,6 +215,7 @@ docker-compose.yml     the stack
 manager/               the control panel (Node, no dependencies)
 nextcloud/             the Nextcloud image build
 familyhub/             Family Hub, built here into its image
+aliases/               Email Aliases, built here into its image
 conf/                  generated state: settings, port and mount overrides,
                        build records
 .env                   generated secrets, app passwords and tokens, and the
@@ -280,6 +292,12 @@ is built here from a Dockerfile, Jellyfin is pulled as a published image
    data, which is how Jellyfin and Meal Plan went unremoved for a while.
 6. **`manager/public/`** — a sidebar row and a `<section id="tab-...">`, and add
    its key to `APP_KEYS` in `app.js`.
+7. **An app built from a folder here** (like `familyhub/` or `aliases/`) — the
+   folder goes in the list of files an update copies, which is in three places
+   (`CODE_ITEMS` in `manager/lib/selfservice.js` and `install.sh`, `STACK_ITEMS`
+   in `dev.sh`), and the panel's update script rebuilds it. The update that
+   brings it is run by the panel before it, which does not copy it yet, so
+   `manager/lib/updates.js` asks for one more update until the folder is there.
 
 ## Developing
 

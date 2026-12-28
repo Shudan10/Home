@@ -45,6 +45,7 @@ export const SERVE_APPS = [
     { key: 'jellyfin', label: 'Jellyfin', port: 8443 },
     { key: 'mealplan', label: 'Family Hub', port: 8444 },
     { key: 'panel', label: 'This panel', port: 8445 },
+    { key: 'aliases', label: 'Email Aliases', port: 8446 },
 ];
 
 let deps = { run };
@@ -186,6 +187,7 @@ function appPorts() {
         nextcloud: port('nextcloud'),
         jellyfin: port('jellyfin'),
         mealplan: port('mealplan'),
+        aliases: port('aliases'),
         panel: Number(env.GUI_PORT) || 8420,
     };
 }

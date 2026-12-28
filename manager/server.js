@@ -158,7 +158,7 @@ const isLoopbackBind = () => ['127.0.0.1', '::1', 'localhost'].includes(managerB
 //
 // This went missing in the move to the tunnel while both of its uses stayed,
 // so Apply settings and Update failed on every app with a ReferenceError.
-const BUILDABLE_SERVICES = new Set(['nextcloud', 'mealplan']);
+const BUILDABLE_SERVICES = new Set(['nextcloud', 'mealplan', 'aliases']);
 
 /**
  * Notes when an app's image was built. Every app is built on, or pulled as, a
@@ -838,7 +838,7 @@ async function portsInUse() {
         const n = Number(port);
         if (Number.isInteger(n) && n > 0 && !taken.has(n)) taken.set(n, what);
     };
-    for (const name of ['nextcloud', 'jellyfin', 'mealplan']) {
+    for (const name of ['nextcloud', 'jellyfin', 'mealplan', 'aliases']) {
         if (cfg[name].publish?.web) add(cfg[name].hostPort, apps.APPS[name].label);
     }
 
@@ -928,7 +928,7 @@ route('GET', /^\/api\/apps$/, async (req, res) => {
     sendJson(res, 200, { config: cfg, apps: state });
 });
 
-route('PUT', /^\/api\/apps\/(nextcloud|jellyfin|mealplan)$/, async (req, res, match) => {
+route('PUT', /^\/api\/apps\/(nextcloud|jellyfin|mealplan|aliases)$/, async (req, res, match) => {
     const name = match[1];
     const body = await readBody(req);
 
@@ -1050,31 +1050,35 @@ route('POST', /^\/api\/apps\/nextcloud\/admin\/password$/, async (req, res) => {
  * everybody in the house, and sharing the panel's password to get at the dinner
  * list would hand them the Docker socket with it.
  */
-route('GET', /^\/api\/apps\/mealplan\/password$/, async (req, res) =>
-    sendJson(res, 200, { set: Boolean((readEnvFile().MEALPLAN_PASSWORD_HASH || '').trim()) }));
+/* Where each app's own password is kept in .env. */
+const APP_PASSWORDS = { mealplan: 'MEALPLAN_PASSWORD_HASH', aliases: 'ALIASES_PASSWORD_HASH' };
 
-route('POST', /^\/api\/apps\/mealplan\/password$/, async (req, res) => {
+route('GET', /^\/api\/apps\/(mealplan|aliases)\/password$/, async (req, res, match) =>
+    sendJson(res, 200, { set: Boolean((readEnvFile()[APP_PASSWORDS[match[1]]] || '').trim()) }));
+
+route('POST', /^\/api\/apps\/(mealplan|aliases)\/password$/, async (req, res, match) => {
+    const name = match[1];
     const body = await readBody(req);
     const password = String(body.password ?? '');
     if (password.length < 8) return fail(res, 400, 'Use at least 8 characters.');
     if (password.length > 200) return fail(res, 400, 'That is longer than 200 characters.');
 
-    updateEnvFile({ MEALPLAN_PASSWORD_HASH: hashPassword(password) });
+    updateEnvFile({ [APP_PASSWORDS[name]]: hashPassword(password) });
 
     // The hash reaches the app as an environment variable, and a running
     // container cannot be told about a new one -- it has to come back with it.
     // A stopped one picks it up whenever it is next started, so there is
     // nothing to do and saying "restarting" would be a lie.
-    const state = await dockerctl.containerState(apps.APPS.mealplan.container);
+    const state = await dockerctl.containerState(apps.APPS[name].container);
     if (!state.running) return sendJson(res, 200, { ok: true, restarting: false });
 
-    const job = jobs.start('Applying the Family Hub password', async (onLine) => {
-        await lifecycle.setRunning('mealplan', true, onLine);
-    }, { key: 'mealplan-password', app: 'mealplan' });
+    const job = jobs.start(`Applying the ${apps.APPS[name].label} password`, async (onLine) => {
+        await lifecycle.setRunning(name, true, onLine);
+    }, { key: `${name}-password`, app: name });
     sendJson(res, 202, { ok: true, jobId: job.id, restarting: true });
 });
 
-route('GET', /^\/api\/apps\/(nextcloud|jellyfin|mealplan)\/check$/, async (req, res, match) => {
+route('GET', /^\/api\/apps\/(nextcloud|jellyfin|mealplan|aliases)\/check$/, async (req, res, match) => {
     try {
         sendJson(res, 200, await updates.checkApp(match[1]));
     } catch (err) {
@@ -1082,7 +1086,7 @@ route('GET', /^\/api\/apps\/(nextcloud|jellyfin|mealplan)\/check$/, async (req, 
     }
 });
 
-route('POST', /^\/api\/apps\/(nextcloud|jellyfin|mealplan)\/update$/, async (req, res, match) => {
+route('POST', /^\/api\/apps\/(nextcloud|jellyfin|mealplan|aliases)\/update$/, async (req, res, match) => {
     const name = match[1];
     if (!apps.loadAppsConfig()[name].enabled) return fail(res, 409, `${apps.APPS[name].label} is switched off.`);
 
@@ -1167,7 +1171,7 @@ route('POST', /^\/api\/apps\/(nextcloud|jellyfin|mealplan)\/update$/, async (req
     sendJson(res, 202, { ok: true, jobId: job.id });
 });
 
-route('POST', /^\/api\/apps\/(nextcloud|jellyfin|mealplan)\/(start|stop|restart)$/, async (req, res, match) => {
+route('POST', /^\/api\/apps\/(nextcloud|jellyfin|mealplan|aliases)\/(start|stop|restart)$/, async (req, res, match) => {
     const [, name, action] = match;
     const app = apps.APPS[name];
     if (action !== 'stop' && apps.appBlockers(name).length) {
@@ -1266,6 +1270,8 @@ route('POST', /^\/api\/services\/([a-z-]+)\/install$/, async (req, res, match) =
     const key = match[1];
     const unit = lifecycle.unitFor(key);
     if (!unit) return fail(res, 404, 'No such service.');
+    // Its files only arrive with the second update after it was added; see updates.js.
+    if (key === 'aliases' && updates.aliasesMissing()) return fail(res, 409, updates.ALIASES_NOTE);
 
     const job = jobs.start(`Install ${unit.label}`, async (onLine) => {
         // Which Nextcloud to build: stable for a new one, and for one being
@@ -1628,7 +1634,7 @@ route('POST', /^\/api\/tailscale\/(install|on|signin|off|signout|uninstall)$/, a
     sendJson(res, 202, { ok: true, jobId: job.id });
 });
 
-route('POST', /^\/api\/tailscale\/serve\/(nextcloud|jellyfin|mealplan|panel)$/, async (req, res, match) => {
+route('POST', /^\/api\/tailscale\/serve\/(nextcloud|jellyfin|mealplan|aliases|panel)$/, async (req, res, match) => {
     const key = match[1];
     const on = (await readBody(req)).on === true;
     // Every device on the tailnet can open a Tailscale HTTPS address, so the

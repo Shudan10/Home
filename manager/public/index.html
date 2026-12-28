@@ -118,6 +118,17 @@
           <span class="track"></span>
         </label>
       </div>
+      <div class="nav-row">
+        <button class="nav-item" data-tab="aliases" title="Email Aliases">
+          <span class="nav-dot" data-health="aliases"></span>
+          <svg viewBox="0 0 24 24" aria-hidden="true"><rect x="3" y="5" width="18" height="14" rx="2"/><path d="M3.5 6.5l8.5 6.5 8.5-6.5"/></svg>
+          <span class="label">Email Aliases</span>
+        </button>
+        <label class="switch mini" title="Start or stop Email Aliases">
+          <input type="checkbox" data-service="aliases" aria-label="Start or stop Email Aliases">
+          <span class="track"></span>
+        </label>
+      </div>
 
       <p class="nav-group-title">Network</p>
       <!-- No switch: the connector runs while an account is connected and stops
@@ -697,6 +708,127 @@
       <div id="sub-mealplan-uninstall" class="subtab">
         <div class="grid">
           <article class="card span2 uninstall-card" data-uninstall="mealplan"></article>
+        </div>
+      </div>
+
+    </section>
+
+    <section id="tab-aliases" class="tab">
+      <nav class="subnav" aria-label="Email Aliases">
+        <button class="subtab-btn active" data-subtab="aliases-overview">Overview</button>
+        <button class="subtab-btn" data-subtab="aliases-settings">Settings</button>
+        <button class="subtab-btn" data-subtab="aliases-updates">Updates</button>
+        <button class="subtab-btn" data-subtab="aliases-uninstall">Uninstall</button>
+      </nav>
+
+      <div id="sub-aliases-overview" class="subtab active">
+        <div class="grid">
+          <article class="card">
+            <div class="toggle-row">
+              <div class="toggle-text">
+                <strong>Run Email Aliases</strong>
+                <span class="muted">Your own Hide My Email.</span>
+              </div>
+              <span id="aliases-state" class="tag">off</span>
+            </div>
+            <div id="aliases-notice" class="verdict" hidden></div>
+            <p class="error" id="aliases-error" hidden></p>
+
+            <div class="node-section">
+              <h3>Open it</h3>
+              <div id="aliases-link" class="verdict" hidden></div>
+              <p class="hint">
+                On a phone, open it and use Add to Home Screen, so a new alias
+                is a tap away when a site asks for your email.
+              </p>
+            </div>
+          </article>
+
+          <article class="card">
+            <h3>Email Aliases</h3>
+            <p class="muted">
+              Addresses like quiet.river42@hide.yourdomain.com, made with one
+              tap and forwarded to a real inbox, the way iCloud's Hide My Email
+              works &mdash; but on your own domain, through Cloudflare Email
+              Routing. Switch one off when it starts getting spam.
+            </p>
+            <p class="hint">
+              The first time it is opened it asks for a Cloudflare token of its
+              own, which can manage email routing and nothing else. Aliases
+              receive mail only: replies come from your real address.
+            </p>
+            <p class="hint">
+              It has its own password, set under Settings, and refuses to work
+              until one is set: it holds that Cloudflare token.
+            </p>
+          </article>
+        </div>
+      </div>
+
+      <div id="sub-aliases-settings" class="subtab">
+        <div class="grid">
+          <article class="card">
+            <h3>Password</h3>
+            <p class="muted">
+              What the app asks for. Changing it signs everybody out and
+              restarts Email Aliases, which takes a moment.
+            </p>
+            <div id="aliases-pass-state" class="verdict" hidden></div>
+            <label class="inline">New password
+              <input type="password" id="aliases-password" autocomplete="new-password" placeholder="at least 8 characters">
+            </label>
+            <div class="row end">
+              <button type="button" id="aliases-password-save" class="primary">Set password</button>
+            </div>
+            <p class="error" id="aliases-password-error" hidden></p>
+          </article>
+
+          <article class="card">
+            <h3>Where it listens</h3>
+            <p class="muted">
+              Publishing it on the host is what lets phones on this network reach
+              it directly. A name under Tunnel &amp; domains works whether or not
+              this is ticked.
+            </p>
+            <label class="check"><input type="checkbox" id="aliases-pub-web"> Publish on the host</label>
+            <label class="inline">Port <input type="number" id="aliases-port" min="1024" max="65535"></label>
+
+            <div class="row end">
+              <button type="button" id="aliases-save" class="primary">Apply settings</button>
+              <button type="button" id="aliases-revert" class="ghost" hidden>Discard changes</button>
+              <button type="button" class="ghost" data-app-action="aliases/restart">Restart</button>
+            </div>
+          </article>
+        </div>
+      </div>
+
+      <div id="sub-aliases-updates" class="subtab">
+        <div class="grid">
+          <article class="card span2">
+            <h3>Updates</h3>
+            <p class="muted">
+              Email Aliases' code comes with the control panel, so a new version of
+              it arrives when you click <b>Update the panel</b>. Updating here
+              rebuilds it on the newest version of the Node image underneath it,
+              which is where security fixes for the system it runs on come from.
+            </p>
+            <div id="aliases-build" class="verdict"></div>
+            <div class="row">
+              <button type="button" id="aliases-check" class="ghost">Check for update</button>
+              <button type="button" id="aliases-update" class="primary" disabled>Update Email Aliases</button>
+            </div>
+            <p class="status-line" id="aliases-check-status"><span class="status-dot"></span><span class="status-body"><span class="status-head">Checked against Docker Hub every hour. Check for update asks right now.</span></span></p>
+            <p class="hint">
+              Its token and notes live in a Docker volume, and the aliases
+              themselves in Cloudflare, so a rebuild never touches them.
+            </p>
+          </article>
+        </div>
+      </div>
+
+      <div id="sub-aliases-uninstall" class="subtab">
+        <div class="grid">
+          <article class="card span2 uninstall-card" data-uninstall="aliases"></article>
         </div>
       </div>
 

@@ -41,6 +41,10 @@ function panelSource() {
 const familyHubMissing = () => !fs.existsSync(path.join(STACK_LOCAL, 'familyhub'));
 const FAMILY_HUB_NOTE = 'Family Hub moved into the control panel. Update the panel once more to bring its files in and rebuild it.';
 
+/* Email Aliases arrived the same way, and needs the same second update. */
+export const aliasesMissing = () => !fs.existsSync(path.join(STACK_LOCAL, 'aliases'));
+export const ALIASES_NOTE = 'Email Aliases is new in the control panel. Update the panel once more to bring its files in.';
+
 function notePanel(r) {
     const last = selfservice.lastUpdate();
     if (r.upToDate === true) return found.delete('panel');
@@ -115,7 +119,7 @@ export async function checkPanel({ repo, ref }) {
     // Only meaningful once something has recorded which commit is installed. A
     // failed update records the commit it was trying for, which is not installed.
     const known = installed?.ok && installed.repo === repo ? installed.sha : null;
-    const unfinished = familyHubMissing() ? FAMILY_HUB_NOTE : null;
+    const unfinished = familyHubMissing() ? FAMILY_HUB_NOTE : aliasesMissing() ? ALIASES_NOTE : null;
     const result = {
         latest,
         installedSha: known || null,

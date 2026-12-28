@@ -1,0 +1,226 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>Email Aliases</title>
+<meta name="description" content="Hide your email: addresses on your own domain that forward to your inbox.">
+
+<link rel="manifest" href="manifest.webmanifest">
+<link rel="stylesheet" href="style.css">
+<link rel="stylesheet" href="aliases.css">
+<link rel="apple-touch-icon" href="icons/icon-180.png">
+<link rel="icon" href="icons/icon-192.png" sizes="192x192">
+
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-status-bar-style" content="default">
+<meta name="apple-mobile-web-app-title" content="Aliases">
+<meta name="theme-color" content="#f2f2f7" media="(prefers-color-scheme: light)">
+<meta name="theme-color" content="#000000" media="(prefers-color-scheme: dark)">
+<!-- The saved theme and appearance, before anything is drawn. -->
+<script src="themes.js"></script>
+</head>
+<body>
+
+<!-- ------------------------------------------------------------- sign in -->
+<div id="gate" class="gate" hidden>
+  <form id="gate-form" class="gate-card">
+    <img class="gate-mark" src="icons/icon-192.png" alt="" width="72" height="72">
+    <h1>Email Aliases</h1>
+    <p class="muted" id="gate-text">Sign in with the password set for Email Aliases in Quick Start Home.</p>
+    <label class="sr-only" for="gate-password">Password</label>
+    <input id="gate-password" type="password" autocomplete="current-password" placeholder="Password" enterkeyhint="go">
+    <p class="error" id="gate-error" hidden></p>
+    <button class="primary big" id="gate-submit" type="submit">Sign in</button>
+  </form>
+</div>
+
+<!-- --------------------------------------------------------------- setup -->
+<!-- The first time: a Cloudflare token, then the domain and the subdomain
+     aliases go on. -->
+<div id="setup" class="gate" hidden>
+  <div class="gate-card setup-card">
+    <img class="gate-mark" src="icons/icon-192.png" alt="" width="72" height="72">
+    <h1>Set up Email Aliases</h1>
+
+    <form id="setup-token" class="setup-step">
+      <p class="muted">
+        Aliases are made with Cloudflare Email Routing, on a domain you have
+        on Cloudflare. First, a token that lets this app manage it.
+      </p>
+      <ol class="setup-steps">
+        <li>Open <a href="https://dash.cloudflare.com/profile/api-tokens" target="_blank" rel="noopener">Cloudflare → My Profile → API Tokens</a> and choose <b>Create Token</b>, then <b>Create Custom Token</b>.</li>
+        <li>Give it these permissions:
+          <ul id="setup-perms"></ul>
+        </li>
+        <li>Under Account and Zone Resources, pick your account and your domain. Create it, and paste it here.</li>
+      </ol>
+      <input id="setup-token-input" type="password" placeholder="API token" autocomplete="off" spellcheck="false">
+      <p class="error" id="setup-token-error" hidden></p>
+      <button class="primary big" type="submit">Connect</button>
+    </form>
+
+    <form id="setup-domain" class="setup-step" hidden>
+      <p class="muted">
+        Which domain, and the subdomain aliases go on. A subdomain never gets in
+        the way of any email the domain already has.
+      </p>
+      <label>Domain <select id="setup-zone"></select></label>
+      <label>Subdomain <input id="setup-sub" value="hide" autocomplete="off" spellcheck="false" autocapitalize="none"></label>
+      <p class="setup-example" id="setup-example"></p>
+      <p class="error" id="setup-domain-error" hidden></p>
+      <button class="primary big" type="submit" id="setup-domain-go">Set up</button>
+      <button class="ghost big" type="button" id="setup-back">Use a different token</button>
+    </form>
+  </div>
+</div>
+
+<!-- ----------------------------------------------------------------- app -->
+<div id="app" hidden>
+  <div class="content">
+    <header class="topbar">
+      <div class="topbar-row">
+        <h1 id="view-title">Aliases</h1>
+        <button class="primary" id="btn-new" type="button">New alias</button>
+      </div>
+    </header>
+
+    <main>
+      <!-- -------------------------------------------------------- aliases -->
+      <section id="view-aliases" class="view">
+        <div class="actions">
+          <input id="search" type="search" placeholder="Search" aria-label="Search aliases" autocomplete="off">
+        </div>
+        <p class="hint" id="alias-count"></p>
+        <div id="alias-lists"></div>
+      </section>
+
+      <!-- -------------------------------------------------------- inboxes -->
+      <section id="view-inboxes" class="view" hidden>
+        <article class="panel-card">
+          <div class="panel-head"><h2>Inboxes</h2></div>
+          <p class="hint">
+            The real email addresses aliases forward to. Each person's can be
+            their own. Cloudflare emails a new one a link to verify before any
+            mail goes to it.
+          </p>
+          <div id="inbox-list"></div>
+        </article>
+        <article class="panel-card">
+          <div class="panel-head"><h2>Add an inbox</h2></div>
+          <form id="inbox-form" class="inbox-form">
+            <input id="inbox-email" type="email" placeholder="name@gmail.com" autocomplete="off" aria-label="Email address">
+            <input id="inbox-name" placeholder="Whose (optional)" autocomplete="off" aria-label="Whose inbox">
+            <button class="primary" type="submit">Add</button>
+          </form>
+          <p class="error" id="inbox-error" hidden></p>
+        </article>
+      </section>
+
+      <!-- ------------------------------------------------------- settings -->
+      <section id="view-settings" class="view" hidden>
+        <article class="panel-card">
+          <div class="panel-head"><h2>Domain</h2></div>
+          <p>Aliases end in <b id="settings-domain"></b>.</p>
+          <p class="hint">
+            Mail to an alias goes through Cloudflare Email Routing to its inbox.
+            Replies come from your own address: aliases receive, they do not send.
+          </p>
+          <div class="actions">
+            <button class="ghost" type="button" id="btn-change-token">Change token</button>
+            <button class="ghost danger" type="button" id="btn-disconnect">Disconnect</button>
+          </div>
+        </article>
+
+        <article class="panel-card">
+          <div class="panel-head"><h2>Appearance</h2></div>
+          <div class="segmented appearance" id="appearance" role="radiogroup" aria-label="Appearance">
+            <button type="button" role="radio" data-appearance="auto">Automatic</button>
+            <button type="button" role="radio" data-appearance="light">Light</button>
+            <button type="button" role="radio" data-appearance="dark">Dark</button>
+          </div>
+          <p class="hint" id="appearance-hint"></p>
+          <h2 class="theme-group-title">Colours</h2>
+          <div class="theme-grid" id="theme-grid-colour"></div>
+          <h2 class="theme-group-title">Holidays</h2>
+          <div class="theme-grid" id="theme-grid-holiday"></div>
+        </article>
+
+        <article class="panel-card">
+          <div class="actions"><button class="ghost" type="button" id="btn-logout">Sign out</button></div>
+        </article>
+      </section>
+    </main>
+  </div>
+
+  <nav class="tabbar">
+    <div class="brand" aria-hidden="true">
+      <img src="icons/icon-192.png" alt="" width="30" height="30">
+      <span>Email Aliases</span>
+    </div>
+    <button class="tab is-active" data-view="aliases">
+      <svg class="tab-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="3" y="5" width="18" height="14" rx="2"/><path d="m3.5 6.5 8.5 6.5 8.5-6.5"/></svg><span>Aliases</span>
+    </button>
+    <button class="tab" data-view="inboxes">
+      <svg class="tab-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 13h5l1.5 3h5L16 13h5"/><path d="M5.5 5h13L21 13v6H3v-6z"/></svg><span>Inboxes</span>
+    </button>
+    <button class="tab" data-view="settings">
+      <svg class="tab-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.7 1.7 0 0 0 .3 1.9l.1.1a2 2 0 1 1-2.8 2.8l-.1-.1a1.7 1.7 0 0 0-1.9-.3 1.7 1.7 0 0 0-1 1.5V21a2 2 0 1 1-4 0v-.1a1.7 1.7 0 0 0-1.1-1.6 1.7 1.7 0 0 0-1.9.4l-.1.1a2 2 0 1 1-2.8-2.8l.1-.1a1.7 1.7 0 0 0 .3-1.9 1.7 1.7 0 0 0-1.5-1H3a2 2 0 1 1 0-4h.1a1.7 1.7 0 0 0 1.6-1.1 1.7 1.7 0 0 0-.4-1.9l-.1-.1a2 2 0 1 1 2.8-2.8l.1.1a1.7 1.7 0 0 0 1.9.3H9a1.7 1.7 0 0 0 1-1.5V3a2 2 0 1 1 4 0v.1a1.7 1.7 0 0 0 1 1.5 1.7 1.7 0 0 0 1.9-.3l.1-.1a2 2 0 1 1 2.8 2.8l-.1.1a1.7 1.7 0 0 0-.3 1.9V9a1.7 1.7 0 0 0 1.5 1H21a2 2 0 1 1 0 4h-.1a1.7 1.7 0 0 0-1.5 1z"/></svg><span>Settings</span>
+    </button>
+  </nav>
+</div>
+
+<!-- ------------------------------------------------------ an alias sheet -->
+<!-- New and existing both: a new one shows its suggested address with a way
+     to get another; an existing one has Copy, the switch, and Delete. -->
+<dialog id="alias-sheet" aria-labelledby="alias-heading">
+  <form class="sheet" id="alias-form" method="dialog">
+    <div class="sheet-head">
+      <h3 id="alias-heading">New alias</h3>
+      <button class="dialog-close" id="alias-close" type="button" aria-label="Close">&times;</button>
+    </div>
+
+    <div class="alias-address">
+      <span id="alias-address"></span>
+      <div class="alias-address-actions">
+        <button class="ghost mini" type="button" id="alias-another">Another</button>
+        <button class="ghost mini" type="button" id="alias-copy">Copy</button>
+      </div>
+    </div>
+
+    <label>Label <input id="alias-label" maxlength="80" placeholder="Where it is for, like Amazon" autocomplete="off"></label>
+    <label>Forward to <select id="alias-inbox"></select></label>
+    <label>Note <textarea id="alias-note" rows="2" maxlength="1000" placeholder="Optional"></textarea></label>
+    <label class="check" id="alias-enabled-row" hidden><input type="checkbox" id="alias-enabled"> Receiving mail</label>
+    <p class="hint" id="alias-hint"></p>
+
+    <p class="error" id="alias-error" hidden></p>
+    <div class="sheet-actions">
+      <button class="ghost danger" id="alias-delete" type="button" hidden>Delete</button>
+      <span class="spacer"></span>
+      <button class="primary" type="submit" id="alias-save">Create</button>
+    </div>
+  </form>
+</dialog>
+
+<!-- Confirmations, asked by the app rather than by the browser's own box. -->
+<dialog id="confirm" aria-labelledby="confirm-title">
+  <form class="sheet" id="confirm-form" method="dialog">
+    <div class="sheet-head">
+      <h3 id="confirm-title">Are you sure?</h3>
+      <button class="dialog-close" id="confirm-x" type="button" aria-label="Close">&times;</button>
+    </div>
+    <p class="muted" id="confirm-body"></p>
+    <div class="sheet-actions">
+      <span class="spacer"></span>
+      <button class="ghost" id="confirm-no" type="button">Cancel</button>
+      <button class="primary" id="confirm-yes" value="ok" type="submit">OK</button>
+    </div>
+  </form>
+</dialog>
+
+<div id="toast" class="toast" hidden></div>
+
+<script src="app.js"></script>
+</body>
+</html>
