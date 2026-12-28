@@ -188,7 +188,7 @@ const REF_RE = /^(?!.*\.\.)[A-Za-z0-9._/-]{1,120}$/;
 // state, so it is not listed: wiping it would cost real work to get back. An
 // old proxy/ directory from before the tunnel is left where it is, for the
 // same reason -- it may hold certificates somebody wants to keep.
-const CODE_ITEMS = ['docker-compose.yml', 'manager', 'nextcloud', 'familyhub', 'aliases', 'uninstall.sh', 'dev.sh', 'README.md'];
+const CODE_ITEMS = ['docker-compose.yml', 'manager', 'nextcloud', 'familyhub', 'aliases', 'vault', 'uninstall.sh', 'dev.sh', 'README.md'];
 
 const ghHeaders = {
     Accept: 'application/vnd.github+json',
@@ -457,6 +457,23 @@ if docker inspect quickstart-home-aliases >/dev/null 2>&1; then
   fi
 fi
 
+# The password vault's front door is built from vault/ the same way. Only it:
+# Vaultwarden itself is a pulled image, updated from its own page.
+if docker inspect quickstart-home-vault-proxy >/dev/null 2>&1; then
+  step "Rebuilding the password vault's HTTPS"
+  if docker compose -f "$D/docker-compose.yml" --project-directory "$D" --profile passwords build vault-proxy; then
+    if [ "$(docker inspect -f '{{.State.Running}}' quickstart-home-vault-proxy 2>/dev/null)" = true ]; then
+      ${compose} --profile passwords up -d --no-deps --no-build vault-proxy \\
+        || echo "  The vault's HTTPS built, but did not restart on it. Restarting Passwords from its page picks it up."
+    else
+      ${compose} --profile passwords create --no-build vault-proxy \\
+        || echo "  The vault's HTTPS built, but its stopped container was not replaced. Its Update button does that."
+    fi
+  else
+    echo "  The vault's HTTPS did not build, so it keeps the version it had."
+  fi
+fi
+
 step "Restarting the panel"
 echo "result=ok" >> "$S"
 ${compose} up -d --force-recreate manager || {
@@ -493,6 +510,8 @@ const CONTAINERS = [
     'quickstart-home-jellyfin',
     'quickstart-home-mealplan',
     'quickstart-home-aliases',
+    'quickstart-home-vaultwarden',
+    'quickstart-home-vault-proxy',
     // From before the tunnel; gone on most installs, harmless when it is.
     'quickstart-home-proxy',
     // The panel's other helpers. They remove themselves when they finish, so
@@ -523,6 +542,9 @@ const VOLUMES = [
     'quickstart-home-jellyfin-cache',
     'quickstart-home-mealplan-data',
     'quickstart-home-aliases-data',
+    'quickstart-home-vaultwarden-data',
+    'quickstart-home-vault-caddy-data',
+    'quickstart-home-vault-caddy-config',
     'quickstart-home-mullvad-tailscale',
 ];
 
@@ -575,6 +597,10 @@ function baseImages() {
         // The base the Nextcloud image is built FROM (the NEXTCLOUD_TAG build arg).
         `nextcloud:${envTag(env, 'NEXTCLOUD_TAG', 'stable')}`,
         `jellyfin/jellyfin:${envTag(env, 'JELLYFIN_VERSION', 'latest')}`,
+        `vaultwarden/server:${envTag(env, 'VAULTWARDEN_VERSION', 'alpine')}`,
+        // What the vault's front door is built from; keep in step with vault/Dockerfile.
+        'caddy:2.11.9',
+        'caddy:2.11.9-builder',
         // From older versions, so an upgraded install is cleaned up too: the
         // nginx proxy and its certbot from before the tunnel, and the unpinned
         // image this teardown used to run in.

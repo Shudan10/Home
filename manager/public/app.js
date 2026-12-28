@@ -284,6 +284,7 @@ function selectTab(name) {
     // Asked on arrival: the tunnel's health is Cloudflare's to report, live.
     if (name === 'tunnel') loadTunnel();
     // Devices come and go, so this is read fresh on arrival too.
+    if (name === 'passwords') loadPasswords().catch(() => {});
     if (name === 'tailscale') {
         loadTailscale();
         if (activeSubtab('tailscale') === 'ts-mullvad') loadMullvad();
@@ -993,6 +994,7 @@ const SERVICE_NAMES = {
     jellyfin: 'Jellyfin',
     mealplan: 'Family Hub',
     aliases: 'Email Aliases',
+    passwords: 'Passwords',
 };
 
 for (const input of document.querySelectorAll('[data-service]')) {
@@ -1441,6 +1443,9 @@ async function loadApps() {
     renderAppState('aliases', r.apps.aliases);
     loadAppPassword('aliases');
 
+    // --- Passwords ---
+    renderAppState('passwords', r.apps.passwords);
+
     // Everything above was drawn from the addresses known right now.
     appLinkInputs = appLinkSignature();
 
@@ -1451,7 +1456,7 @@ async function loadApps() {
 }
 
 /** Every app with a tab of its own. The loops below are driven by this. */
-const APP_KEYS = ['nextcloud', 'jellyfin', 'mealplan', 'aliases'];
+const APP_KEYS = ['nextcloud', 'jellyfin', 'mealplan', 'aliases', 'passwords'];
 
 /**
  * The ways in to an app: the one on this network, and the one from outside.
@@ -1826,6 +1831,13 @@ function renderAppState(name, state) {
         }
     }
 
+    if (name === 'passwords') {
+        $('passwords-build').textContent = state.build?.builtAt
+            ? `HTTPS front door built ${new Date(state.build.builtAt).toLocaleString()}.`
+            : 'Not installed yet.';
+        loadPasswords().catch(() => {});
+    }
+
     if (name === 'mealplan' || name === 'aliases') {
         renderAppLink(name, state);
 
@@ -2050,6 +2062,8 @@ for (const name of APP_KEYS) {
      * a second Apply pressed while that restart runs queued a second one
      * behind it, which for Nextcloud is minutes of the same work twice.
      */
+    // Passwords has no settings form: its address is set on its Setup tab.
+    if (!$(`${name}-save`)) continue;
     $(`${name}-save`).addEventListener('click', async () => {
         const id = `${name}-save`;
         if (isHeld(id)) return;
@@ -2274,6 +2288,7 @@ const UNINSTALL_COPY = {
     jellyfin: 'its library, artwork and watch history. Your media folders are mounted read-only and are left alone',
     mealplan: 'the family, its calendar and chores, the meal library and every week that has been planned',
     aliases: 'its Cloudflare token, the notes on your aliases and the inbox names. The aliases themselves stay in Cloudflare and keep forwarding',
+    passwords: 'every account and saved password in the vault, for everybody. Download a backup first if there is anything in it you want to keep',
 };
 const uninstallCopy = (key) => UNINSTALL_COPY[key] ?? 'its data';
 
@@ -4644,7 +4659,7 @@ if ('serviceWorker' in navigator) {
  * until a check found one, never queued twice, the queue peek, the banner),
  * and the list cannot drift from the tabs.
  */
-const UPDATE_LABELS = { nextcloud: 'Nextcloud', jellyfin: 'Jellyfin', mealplan: 'Family Hub', aliases: 'Email Aliases' };
+const UPDATE_LABELS = { nextcloud: 'Nextcloud', jellyfin: 'Jellyfin', mealplan: 'Family Hub', aliases: 'Email Aliases', passwords: 'Passwords' };
 let appsCheckedAt = 0;
 
 const isInstalled = (name) => serviceState[name]?.installed !== false;
@@ -4806,3 +4821,147 @@ for (const group of ['colour', 'holiday']) {
     });
 }
 renderThemes();
+
+
+// -------------------------------------------------------------- passwords ---
+
+/*
+ * The password vault: its Cloudflare token and home-only address, whether new
+ * accounts are allowed, its certificate, and a backup to download. The vault
+ * itself is used through the Bitwarden apps, not here.
+ */
+let vaultState = null;
+
+function showVaultError(id, message) {
+    const err = $(id);
+    err.textContent = message;
+    err.hidden = !message;
+}
+
+async function loadPasswords() {
+    const v = await api('/api/passwords');
+    vaultState = v;
+
+    const tokenNote = $('passwords-token-state');
+    tokenNote.hidden = false;
+    tokenNote.className = v.tokenSet ? 'verdict ok' : 'verdict';
+    tokenNote.textContent = v.tokenSet ? 'A token is connected. Paste a new one to replace it.' : 'No token yet.';
+
+    $('passwords-address-card').hidden = !v.tokenSet;
+    const zone = $('passwords-zone');
+    zone.replaceChildren(...v.zones.map((z) => Object.assign(document.createElement('option'), { value: z.id, textContent: z.name })));
+    if (v.zoneId) zone.value = v.zoneId;
+    if (v.hostname && document.activeElement !== $('passwords-name')) $('passwords-name').value = v.hostname.split('.')[0];
+    if (document.activeElement !== $('passwords-ip')) $('passwords-ip').value = v.lanIp ?? v.suggestedIp ?? '';
+    $('passwords-disconnect').hidden = !v.hostname;
+    previewVaultAddress();
+
+    const url = v.hostname ? `https://${v.hostname}` : null;
+    const link = $('passwords-link');
+    link.hidden = false;
+    link.className = url ? 'verdict ok' : 'verdict';
+    if (url) {
+        link.innerHTML = `<a href="${escapeHtml(url)}" target="_blank" rel="noopener">${escapeHtml(url)}</a>`;
+    } else {
+        link.textContent = 'No address yet. Set one up on the Setup tab.';
+    }
+    $('passwords-server').textContent = url ?? "your vault's address";
+
+    const cert = $('passwords-cert');
+    cert.hidden = !v.cert;
+    if (v.cert) {
+        cert.className = v.cert.ok ? 'verdict ok' : 'verdict bad';
+        cert.textContent = v.cert.ok
+            ? `Certificate from ${v.cert.issuer ?? "Let's Encrypt"}, valid until ${new Date(v.cert.validTo).toLocaleDateString()}. Caddy renews it by itself.`
+            : v.cert.error;
+    }
+
+    $('passwords-signups').checked = v.signups;
+    $('passwords-signups-note').textContent = v.signups
+        ? 'On: anyone who can reach the vault can make an account. Switch it off once the family is in.'
+        : 'Off: only people invited to the family organisation can join.';
+}
+
+function previewVaultAddress() {
+    const zone = vaultState?.zones?.find((z) => z.id === $('passwords-zone').value);
+    const name = $('passwords-name').value.trim().toLowerCase() || 'vault';
+    $('passwords-preview').textContent = zone ? `The vault will be at https://${name}.${zone.name}` : '';
+}
+
+$('passwords-zone').addEventListener('change', previewVaultAddress);
+$('passwords-name').addEventListener('input', previewVaultAddress);
+
+$('passwords-token-save').addEventListener('click', async () => {
+    showVaultError('passwords-token-error', '');
+    try {
+        await api('/api/passwords/token', { method: 'POST', body: { token: $('passwords-token').value } });
+        $('passwords-token').value = '';
+        toast('Token connected');
+        await loadPasswords();
+    } catch (e) {
+        showVaultError('passwords-token-error', e.message);
+    }
+});
+
+$('passwords-address-save').addEventListener('click', async () => {
+    showVaultError('passwords-address-error', '');
+    const button = $('passwords-address-save');
+    button.disabled = true;
+    try {
+        const r = await api('/api/passwords/address', {
+            method: 'POST',
+            body: { zoneId: $('passwords-zone').value, name: $('passwords-name').value, lanIp: $('passwords-ip').value },
+        });
+        toast(r.jobId ? 'Address saved. The vault is restarting on it.' : 'Address saved.');
+        await loadPasswords();
+        loadApps().catch(() => {});
+    } catch (e) {
+        showVaultError('passwords-address-error', e.message);
+    } finally {
+        button.disabled = false;
+    }
+});
+
+$('passwords-disconnect').addEventListener('click', async () => {
+    const ok = await askConfirm({
+        title: 'Disconnect the vault’s address?',
+        body: 'The panel takes away the DNS record it made and forgets the token, and the vault stops until an address is set again. Every account and password in the vault is kept.',
+        confirmLabel: 'Disconnect',
+        danger: true,
+    });
+    if (!ok) return;
+    try {
+        await api('/api/passwords/disconnect', { method: 'POST' });
+        toast('Disconnected');
+        await loadPasswords();
+        loadApps().catch(() => {});
+    } catch (e) {
+        toast(e.message);
+    }
+});
+
+$('passwords-signups').addEventListener('change', async (event) => {
+    const box = event.target;
+    box.disabled = true;
+    try {
+        const r = await api('/api/passwords/signups', { method: 'POST', body: { on: box.checked } });
+        const what = box.checked ? 'New accounts allowed' : 'New accounts switched off';
+        toast(r.jobId ? `${what}. The vault is restarting.` : what);
+        await loadPasswords();
+    } catch (e) {
+        box.checked = !box.checked;
+        toast(e.message);
+    } finally {
+        box.disabled = false;
+    }
+});
+
+$('passwords-backup').addEventListener('click', () => {
+    const a = document.createElement('a');
+    a.href = '/api/passwords/backup';
+    a.download = '';
+    document.body.append(a);
+    a.click();
+    a.remove();
+    toast('Backing up: the vault pauses for a few seconds');
+});

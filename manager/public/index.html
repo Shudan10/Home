@@ -129,6 +129,17 @@
           <span class="track"></span>
         </label>
       </div>
+      <div class="nav-row">
+        <button class="nav-item" data-tab="passwords" title="Passwords">
+          <span class="nav-dot" data-health="passwords"></span>
+          <svg viewBox="0 0 24 24" aria-hidden="true"><rect x="4.5" y="10.5" width="15" height="10" rx="2"/><path d="M8 10.5V7.5a4 4 0 018 0v3"/><circle cx="12" cy="15.5" r="1.4"/></svg>
+          <span class="label">Passwords</span>
+        </button>
+        <label class="switch mini" title="Start or stop Passwords">
+          <input type="checkbox" data-service="passwords" aria-label="Start or stop Passwords">
+          <span class="track"></span>
+        </label>
+      </div>
 
       <p class="nav-group-title">Network</p>
       <!-- No switch: the connector runs while an account is connected and stops
@@ -829,6 +840,203 @@
       <div id="sub-aliases-uninstall" class="subtab">
         <div class="grid">
           <article class="card span2 uninstall-card" data-uninstall="aliases"></article>
+        </div>
+      </div>
+
+    </section>
+
+    <section id="tab-passwords" class="tab">
+      <nav class="subnav" aria-label="Passwords">
+        <button class="subtab-btn active" data-subtab="passwords-overview">Overview</button>
+        <button class="subtab-btn" data-subtab="passwords-setup">Setup</button>
+        <button class="subtab-btn" data-subtab="passwords-accounts">Accounts</button>
+        <button class="subtab-btn" data-subtab="passwords-backup">Backup</button>
+        <button class="subtab-btn" data-subtab="passwords-updates">Updates</button>
+        <button class="subtab-btn" data-subtab="passwords-uninstall">Uninstall</button>
+      </nav>
+
+      <div id="sub-passwords-overview" class="subtab active">
+        <div class="grid">
+          <article class="card">
+            <div class="toggle-row">
+              <div class="toggle-text">
+                <strong>Run Passwords</strong>
+                <span class="muted">The family's password vault.</span>
+              </div>
+              <span id="passwords-state" class="tag">off</span>
+            </div>
+            <div id="passwords-notice" class="verdict" hidden></div>
+            <p class="error" id="passwords-error" hidden></p>
+            <div class="node-section">
+              <h3>Its address</h3>
+              <div id="passwords-link" class="verdict" hidden></div>
+              <div id="passwords-cert" class="verdict" hidden></div>
+              <p class="hint">
+                Works at home, and away over your router's VPN. From the
+                internet it leads nowhere: the name points at this machine's
+                home address, and the vault is never put on the tunnel.
+              </p>
+            </div>
+          </article>
+
+          <article class="card">
+            <h3>On your iPhone</h3>
+            <ol class="steps">
+              <li>Install <b>Bitwarden</b> from the App Store.</li>
+              <li>On its sign-in screen, under <b>Logging in on</b>, choose <b>Self-hosted</b>
+                and give the server address: <b id="passwords-server">your vault's address</b>.</li>
+              <li>Make an account (Accounts tab has the details), or log in to yours.</li>
+              <li>Settings &rarr; General &rarr; AutoFill &amp; Passwords &rarr; turn on
+                <b>Bitwarden</b>, so it fills passwords in Safari and in apps.</li>
+            </ol>
+            <p class="hint">
+              The app keeps an encrypted copy of your vault, so passwords fill
+              even away from home with the VPN off. Saving a new one needs the
+              vault, so at home or over the VPN.
+            </p>
+            <p class="hint">
+              On a computer, the Bitwarden browser extension and desktop app
+              take the same address.
+            </p>
+          </article>
+        </div>
+      </div>
+
+      <div id="sub-passwords-setup" class="subtab">
+        <div class="grid">
+          <article class="card span2">
+            <h3>Cloudflare token</h3>
+            <p class="muted">
+              The vault's certificate comes from Let's Encrypt, proved through
+              your domain's DNS so nothing has to be reachable from outside.
+              That takes a Cloudflare token of the vault's own, which can edit
+              DNS and nothing else.
+            </p>
+            <ol class="steps">
+              <li>Cloudflare &rarr; My Profile &rarr; API Tokens &rarr; <b>Create Token</b> &rarr; <b>Create Custom Token</b>.</li>
+              <li>Permissions: <b>Zone &rsaquo; DNS &rsaquo; Edit</b> and <b>Zone &rsaquo; Zone &rsaquo; Read</b>. Zone Resources: your domain.</li>
+              <li>Create it and paste it here.</li>
+            </ol>
+            <div id="passwords-token-state" class="verdict" hidden></div>
+            <label class="inline">API token
+              <input type="password" id="passwords-token" autocomplete="off" spellcheck="false" placeholder="paste the token">
+            </label>
+            <div class="row end">
+              <button type="button" id="passwords-token-save" class="primary">Connect</button>
+            </div>
+            <p class="error" id="passwords-token-error" hidden></p>
+          </article>
+
+          <article class="card span2" id="passwords-address-card" hidden>
+            <h3>The vault's address</h3>
+            <p class="muted">
+              A name on your domain that points at this machine on the home
+              network. The panel adds the DNS record, grey-clouded, and never
+              touches one it did not make.
+            </p>
+            <label class="inline">Domain <select id="passwords-zone"></select></label>
+            <label class="inline">Name <input id="passwords-name" value="vault" autocomplete="off" spellcheck="false"></label>
+            <label class="inline">This machine's home address <input id="passwords-ip" autocomplete="off" spellcheck="false" placeholder="192.168.1.20"></label>
+            <p class="hint" id="passwords-preview"></p>
+            <p class="hint">
+              Give this machine a fixed address in your router (a DHCP
+              reservation), or the name points at the wrong place when it
+              changes. Some routers refuse DNS answers that point at a home
+              address ("DNS rebinding protection"); if the vault does not open
+              at home, allow your domain in that setting.
+            </p>
+            <div class="row end">
+              <button type="button" id="passwords-disconnect" class="ghost danger" hidden>Disconnect</button>
+              <button type="button" id="passwords-address-save" class="primary">Save address</button>
+            </div>
+            <p class="error" id="passwords-address-error" hidden></p>
+          </article>
+        </div>
+      </div>
+
+      <div id="sub-passwords-accounts" class="subtab">
+        <div class="grid">
+          <article class="card span2">
+            <h3>Accounts for the family</h3>
+            <ol class="steps">
+              <li>While new accounts are allowed, each person makes their own in the
+                Bitwarden app (or at the vault's address in a browser), with a
+                master password only they know. Nobody, this panel included, can
+                read it or get it back if it is forgotten.</li>
+              <li>One person makes a <b>Family</b> organisation (New &rarr; Organisation at the
+                vault's address) and invites the others by their email. Things in its
+                collection &mdash; Netflix, the Wi-Fi, the utilities &mdash; are shared;
+                everything else stays private.</li>
+              <li>Once everyone is in, switch new accounts off below. Invitations from
+                the organisation still work, for someone added later.</li>
+            </ol>
+            <div class="toggle-row">
+              <div class="toggle-text">
+                <strong>Allow new accounts</strong>
+                <span class="muted" id="passwords-signups-note">Anyone who can reach the vault can make an account.</span>
+              </div>
+              <label class="switch">
+                <input type="checkbox" id="passwords-signups" aria-label="Allow new accounts">
+                <span class="track"></span>
+              </label>
+            </div>
+            <p class="hint">
+              There is no email set up, so invitations are accepted from the
+              vault's own page, and the inviter then confirms them in the
+              organisation's Members list.
+            </p>
+          </article>
+        </div>
+      </div>
+
+      <div id="sub-passwords-backup" class="subtab">
+        <div class="grid">
+          <article class="card span2">
+            <h3>Download a backup</h3>
+            <p class="muted">
+              A copy of the whole vault &mdash; every account, saved password and
+              attachment &mdash; saved to this computer as one file. The vault
+              pauses for a few seconds while it is copied, so the copy is never
+              taken half-way through a save.
+            </p>
+            <p class="hint">
+              The passwords inside are encrypted with each person's master
+              password, but keep the file somewhere private all the same. Nothing
+              here writes to, or deletes from, any of your drives.
+            </p>
+            <div class="row">
+              <button type="button" id="passwords-backup" class="primary">Download backup</button>
+            </div>
+            <p class="hint">
+              Each person can also export their own vault from the Bitwarden app
+              (Settings &rarr; Vault &rarr; Export vault), as an encrypted file.
+            </p>
+          </article>
+        </div>
+      </div>
+
+      <div id="sub-passwords-updates" class="subtab">
+        <div class="grid">
+          <article class="card span2">
+            <h3>Updates</h3>
+            <p class="muted">
+              Updating fetches the newest Vaultwarden and rebuilds the vault's
+              HTTPS front door. The vault's data is kept in a Docker volume, so
+              an update never touches it.
+            </p>
+            <div id="passwords-build" class="verdict"></div>
+            <div class="row">
+              <button type="button" id="passwords-check" class="ghost">Check for update</button>
+              <button type="button" id="passwords-update" class="primary" disabled>Update Passwords</button>
+            </div>
+            <p class="status-line" id="passwords-check-status"><span class="status-dot"></span><span class="status-body"><span class="status-head">Checked against Docker Hub every hour. Check for update asks right now.</span></span></p>
+          </article>
+        </div>
+      </div>
+
+      <div id="sub-passwords-uninstall" class="subtab">
+        <div class="grid">
+          <article class="card span2 uninstall-card" data-uninstall="passwords"></article>
         </div>
       </div>
 

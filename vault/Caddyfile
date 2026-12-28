@@ -1,0 +1,28 @@
+# The vault, over HTTPS, at the name the panel set up.
+#
+# VAULT_HOSTNAME and CLOUDFLARE_API_TOKEN come from the stack's .env through
+# docker-compose.yml. The token only needs Zone › DNS › Edit and Zone › Zone ›
+# Read: Caddy writes a TXT record to prove the name is ours, and Let's Encrypt
+# never has to reach this machine.
+{
+	admin off
+}
+
+{$VAULT_HOSTNAME} {
+	tls {
+		dns cloudflare {env.CLOUDFLARE_API_TOKEN}
+		# Asked of Cloudflare's own resolvers, so a home router's DNS is not
+		# what decides whether the proof has appeared yet.
+		resolvers 1.1.1.1 1.0.0.1
+	}
+	encode zstd gzip
+	header {
+		Strict-Transport-Security "max-age=31536000"
+		X-Content-Type-Options nosniff
+		Referrer-Policy same-origin
+		-Server
+	}
+	reverse_proxy vaultwarden:80 {
+		header_up X-Real-IP {remote_host}
+	}
+}

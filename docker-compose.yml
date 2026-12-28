@@ -206,6 +206,59 @@ services:
       driver: json-file
       options: { max-size: "5m", max-file: "2" }
 
+  # ---- Passwords ------------------------------------------------------------
+  # Vaultwarden, which the Bitwarden apps on phones and computers talk to, and
+  # Caddy in front of it for HTTPS. Never on the tunnel: the name points at this
+  # machine's home address, so it works at home and over the router's VPN only,
+  # and its certificate is proved through Cloudflare DNS. The panel sets up the
+  # name and the token, and refuses to start it until both are there.
+  vaultwarden:
+    image: vaultwarden/server:${VAULTWARDEN_VERSION:-alpine}
+    container_name: quickstart-home-vaultwarden
+    hostname: vaultwarden
+    profiles: ["passwords"]
+    restart: unless-stopped
+    environment:
+      DOMAIN: https://${VAULT_HOSTNAME:-vault.invalid}
+      # On while the family makes their accounts, then off from the panel.
+      SIGNUPS_ALLOWED: ${VAULT_SIGNUPS_ALLOWED:-true}
+      # Lets a family organisation invite someone new even with sign-ups off.
+      INVITATIONS_ALLOWED: "true"
+      SHOW_PASSWORD_HINT: "false"
+      # Caddy passes on who is connecting, for Vaultwarden's own limits on
+      # wrong master passwords. There is no ADMIN_TOKEN, so no admin page.
+      IP_HEADER: X-Real-IP
+    volumes:
+      - vaultwarden-data:/data
+    networks:
+      - home
+    logging:
+      driver: json-file
+      options: { max-size: "5m", max-file: "2" }
+
+  vault-proxy:
+    image: quickstart-home/vault-proxy:1
+    build:
+      context: ./vault
+    container_name: quickstart-home-vault-proxy
+    hostname: vault-proxy
+    profiles: ["passwords"]
+    restart: unless-stopped
+    depends_on:
+      - vaultwarden
+    environment:
+      VAULT_HOSTNAME: ${VAULT_HOSTNAME:-}
+      # Its own token, DNS only; see vault/Caddyfile.
+      CLOUDFLARE_API_TOKEN: ${VAULT_CF_TOKEN:-}
+    volumes:
+      - vault-caddy-data:/data
+      - vault-caddy-config:/config
+    networks:
+      - home
+    logging:
+      driver: json-file
+      options: { max-size: "5m", max-file: "2" }
+
   # ---- The panel ------------------------------------------------------------
   manager:
     image: quickstart-home/manager:1
@@ -331,6 +384,16 @@ volumes:
   # themselves live in Cloudflare and survive losing this.
   aliases-data:
     name: quickstart-home-aliases-data
+  # The password vault: its database, attachments and signing key. Every
+  # password in it is encrypted with its owner's master password.
+  vaultwarden-data:
+    name: quickstart-home-vaultwarden-data
+  # Caddy's certificate for the vault's name, kept so a restart does not ask
+  # Let's Encrypt for a new one.
+  vault-caddy-data:
+    name: quickstart-home-vault-caddy-data
+  vault-caddy-config:
+    name: quickstart-home-vault-caddy-config
   # The exit node's sign-in to your tailnet, so a restart or a new location
   # does not mean signing in again.
   mullvad-tailscale:

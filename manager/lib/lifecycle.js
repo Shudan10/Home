@@ -84,6 +84,20 @@ export const UNITS = {
         buildable: ['aliases'],
         data: 'its Cloudflare token, the notes on your aliases and the names of the inboxes. The aliases themselves are in Cloudflare and keep forwarding',
     },
+    passwords: {
+        label: 'Passwords',
+        profile: 'passwords',
+        services: ['vaultwarden', 'vault-proxy'],
+        containers: ['quickstart-home-vaultwarden', 'quickstart-home-vault-proxy'],
+        primary: 'quickstart-home-vaultwarden',
+        volumes: ['quickstart-home-vaultwarden-data', 'quickstart-home-vault-caddy-data', 'quickstart-home-vault-caddy-config'],
+        // The front door is built here; Vaultwarden is pulled and its tag may
+        // be shared with something else on the machine, so it is never removed.
+        images: ['quickstart-home/vault-proxy'],
+        buildable: ['vault-proxy'],
+        pullable: ['vaultwarden'],
+        data: 'every account and every saved password in the vault, for everybody. The copies in the Bitwarden apps stay on each device, but nothing new can be saved',
+    },
 };
 
 export const unitFor = (key) => UNITS[key] ?? null;

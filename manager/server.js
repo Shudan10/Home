@@ -19,6 +19,7 @@ import * as tailscale from './lib/tailscale.js';
 import * as mullvad from './lib/mullvad.js';
 import * as lifecycle from './lib/lifecycle.js';
 import * as updates from './lib/updates.js';
+import * as vault from './lib/vault.js';
 import { jobs, requestContext } from './lib/jobs.js';
 import {
     authConfigured,
@@ -158,7 +159,7 @@ const isLoopbackBind = () => ['127.0.0.1', '::1', 'localhost'].includes(managerB
 //
 // This went missing in the move to the tunnel while both of its uses stayed,
 // so Apply settings and Update failed on every app with a ReferenceError.
-const BUILDABLE_SERVICES = new Set(['nextcloud', 'mealplan', 'aliases']);
+const BUILDABLE_SERVICES = new Set(['nextcloud', 'mealplan', 'aliases', 'vault-proxy']);
 
 /**
  * Notes when an app's image was built. Every app is built on, or pulled as, a
@@ -838,7 +839,7 @@ async function portsInUse() {
         const n = Number(port);
         if (Number.isInteger(n) && n > 0 && !taken.has(n)) taken.set(n, what);
     };
-    for (const name of ['nextcloud', 'jellyfin', 'mealplan', 'aliases']) {
+    for (const name of ['nextcloud', 'jellyfin', 'mealplan', 'aliases', 'passwords']) {
         if (cfg[name].publish?.web) add(cfg[name].hostPort, apps.APPS[name].label);
     }
 
@@ -928,7 +929,7 @@ route('GET', /^\/api\/apps$/, async (req, res) => {
     sendJson(res, 200, { config: cfg, apps: state });
 });
 
-route('PUT', /^\/api\/apps\/(nextcloud|jellyfin|mealplan|aliases)$/, async (req, res, match) => {
+route('PUT', /^\/api\/apps\/(nextcloud|jellyfin|mealplan|aliases|passwords)$/, async (req, res, match) => {
     const name = match[1];
     const body = await readBody(req);
 
@@ -1050,6 +1051,84 @@ route('POST', /^\/api\/apps\/nextcloud\/admin\/password$/, async (req, res) => {
  * everybody in the house, and sharing the panel's password to get at the dinner
  * list would hand them the Docker socket with it.
  */
+// -------------------------------------------------------------- passwords --
+
+/*
+ * The password vault's address and certificate token, its sign-ups switch,
+ * and a backup to download. See lib/vault.js.
+ */
+const vaultRoute = (method, re, fn) =>
+    route(method, re, async (req, res, match, url) => {
+        try {
+            await fn(req, res, match, url);
+        } catch (err) {
+            if (err instanceof vault.VaultError) return fail(res, err.status, err.message);
+            if (err?.name === 'CloudflareError') return fail(res, err.status === 401 || err.status === 403 ? 400 : 502, err.message);
+            throw err;
+        }
+    });
+
+/* Running, the vault is recreated so it picks up what changed in .env. */
+async function reapplyVault(label) {
+    const state = await dockerctl.containerState(apps.APPS.passwords.container);
+    if (!state.running) return null;
+    return jobs.start(label, async (onLine) => {
+        await lifecycle.setRunning('passwords', true, onLine);
+    }, { key: 'passwords-apply', app: 'passwords' });
+}
+
+vaultRoute('GET', /^\/api\/passwords$/, async (req, res) => {
+    sendJson(res, 200, { ...vault.status(), suggestedIp: await host.lanAddress().catch(() => null), cert: await vault.certificate() });
+});
+
+vaultRoute('POST', /^\/api\/passwords\/token$/, async (req, res) => {
+    const body = await readBody(req);
+    sendJson(res, 200, await vault.connect(body.token));
+});
+
+vaultRoute('POST', /^\/api\/passwords\/address$/, async (req, res) => {
+    const body = await readBody(req);
+    const status = await vault.setAddress(body);
+    const job = await reapplyVault('Moving the password vault to its new address');
+    sendJson(res, 200, { ...status, jobId: job?.id ?? null });
+});
+
+vaultRoute('POST', /^\/api\/passwords\/signups$/, async (req, res) => {
+    const body = await readBody(req);
+    const status = vault.setSignups(body.on === true);
+    const job = await reapplyVault(body.on === true ? 'Allowing new vault accounts' : 'Closing the vault to new accounts');
+    sendJson(res, 200, { ...status, jobId: job?.id ?? null });
+});
+
+vaultRoute('POST', /^\/api\/passwords\/disconnect$/, async (req, res) => {
+    // Without its name the vault cannot serve anything, so it is stopped first.
+    const state = await dockerctl.containerState(apps.APPS.passwords.container);
+    if (state.running) await lifecycle.setRunning('passwords', false, () => {});
+    sendJson(res, 200, await vault.disconnect());
+});
+
+/*
+ * The vault's data as a .tar.gz download. Vaultwarden pauses for the few
+ * seconds the copy takes, so the database is never copied half-written.
+ */
+vaultRoute('GET', /^\/api\/passwords\/backup$/, async (req, res) => {
+    const state = await dockerctl.containerState(apps.APPS.passwords.container);
+    if (!state.exists) return fail(res, 409, 'Passwords is not installed.');
+    const stamp = new Date().toISOString().slice(0, 16).replace(/[:T]/g, '-');
+    res.writeHead(200, {
+        'Content-Type': 'application/gzip',
+        'Content-Disposition': `attachment; filename="vault-backup-${stamp}.tar.gz"`,
+        'Cache-Control': 'no-store',
+    });
+    try {
+        await vault.backup(res, { docker: dockerctl.docker, container: apps.APPS.passwords.container, wasRunning: state.running });
+        log('password vault backed up');
+    } catch (err) {
+        log('password vault backup failed', err.message);
+        res.destroy(err);
+    }
+});
+
 /* Where each app's own password is kept in .env. */
 const APP_PASSWORDS = { mealplan: 'MEALPLAN_PASSWORD_HASH', aliases: 'ALIASES_PASSWORD_HASH' };
 
@@ -1078,7 +1157,7 @@ route('POST', /^\/api\/apps\/(mealplan|aliases)\/password$/, async (req, res, ma
     sendJson(res, 202, { ok: true, jobId: job.id, restarting: true });
 });
 
-route('GET', /^\/api\/apps\/(nextcloud|jellyfin|mealplan|aliases)\/check$/, async (req, res, match) => {
+route('GET', /^\/api\/apps\/(nextcloud|jellyfin|mealplan|aliases|passwords)\/check$/, async (req, res, match) => {
     try {
         sendJson(res, 200, await updates.checkApp(match[1]));
     } catch (err) {
@@ -1086,7 +1165,7 @@ route('GET', /^\/api\/apps\/(nextcloud|jellyfin|mealplan|aliases)\/check$/, asyn
     }
 });
 
-route('POST', /^\/api\/apps\/(nextcloud|jellyfin|mealplan|aliases)\/update$/, async (req, res, match) => {
+route('POST', /^\/api\/apps\/(nextcloud|jellyfin|mealplan|aliases|passwords)\/update$/, async (req, res, match) => {
     const name = match[1];
     if (!apps.loadAppsConfig()[name].enabled) return fail(res, 409, `${apps.APPS[name].label} is switched off.`);
 
@@ -1171,7 +1250,7 @@ route('POST', /^\/api\/apps\/(nextcloud|jellyfin|mealplan|aliases)\/update$/, as
     sendJson(res, 202, { ok: true, jobId: job.id });
 });
 
-route('POST', /^\/api\/apps\/(nextcloud|jellyfin|mealplan|aliases)\/(start|stop|restart)$/, async (req, res, match) => {
+route('POST', /^\/api\/apps\/(nextcloud|jellyfin|mealplan|aliases|passwords)\/(start|stop|restart)$/, async (req, res, match) => {
     const [, name, action] = match;
     const app = apps.APPS[name];
     if (action !== 'stop' && apps.appBlockers(name).length) {
@@ -1272,6 +1351,7 @@ route('POST', /^\/api\/services\/([a-z-]+)\/install$/, async (req, res, match) =
     if (!unit) return fail(res, 404, 'No such service.');
     // Its files only arrive with the second update after it was added; see updates.js.
     if (key === 'aliases' && updates.aliasesMissing()) return fail(res, 409, updates.ALIASES_NOTE);
+    if (key === 'passwords' && updates.vaultMissing()) return fail(res, 409, updates.VAULT_NOTE);
 
     const job = jobs.start(`Install ${unit.label}`, async (onLine) => {
         // Which Nextcloud to build: stable for a new one, and for one being

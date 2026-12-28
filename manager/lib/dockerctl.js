@@ -57,6 +57,8 @@ export const STACK_CONTAINERS = [
     { key: 'jellyfin', label: 'jellyfin', name: JELLYFIN_CONTAINER },
     { key: 'mealplan', label: 'family hub', name: MEALPLAN_CONTAINER },
     { key: 'aliases', label: 'email aliases', name: ALIASES_CONTAINER },
+    { key: 'vaultwarden', label: 'passwords', name: 'quickstart-home-vaultwarden' },
+    { key: 'vault-proxy', label: 'passwords https', name: 'quickstart-home-vault-proxy' },
     { key: 'tunnel', label: 'cloudflare tunnel', name: TUNNEL_CONTAINER },
     { key: 'mullvad', label: 'mullvad exit node', name: 'quickstart-home-mullvad' },
     { key: 'manager', label: 'control panel', name: MANAGER_CONTAINER },

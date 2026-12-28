@@ -11,7 +11,7 @@ It installs Docker if it is missing, sets up the control panel, prints a
 password, and stops. Nothing else is installed until you ask for it.
 
 Today it carries **Nextcloud**, **Jellyfin**, **Family Hub** (the family board that grew out of Meal Plan)
-and **Email Aliases** (your own Hide My Email),
+**Email Aliases** (your own Hide My Email) and **Passwords** (a Bitwarden-compatible vault),
 and puts them on your own domain through a **Cloudflare Tunnel**.
 More apps will be added.
 
@@ -50,6 +50,21 @@ on a subdomain, so they never get in the way of email the domain already has.
 It needs a Cloudflare token of its own, which can manage email routing and
 nothing else, and refuses to work until the panel has set its password.
 Forwarding only: replies come from your real address.
+
+**Passwords** — the family's password vault: [Vaultwarden](https://github.com/dani-garcia/vaultwarden),
+which the official Bitwarden apps talk to, so passwords and passkeys fill in
+Safari and apps on iPhones and computers. Everyone has their own vault and
+master password, with a shared Family organisation for the passwords the house
+shares. **Home only**: it lives at a name like `vault.yourdomain.com` that
+points at this machine's address on the home network, so it works at home and
+over your router's VPN, and from the internet leads nowhere — it is never put
+on the tunnel. It still has a real HTTPS certificate (the Bitwarden apps
+insist), which Caddy gets from Let's Encrypt by proving the name through
+Cloudflare DNS, with a token that can edit DNS and nothing else. The panel
+makes the name's record, switches new accounts off once the family is in, and
+downloads a backup of the whole vault on request. The Bitwarden apps keep an
+encrypted copy, so passwords fill away from home even without the VPN; saving a
+new one needs the vault.
 
 **Tunnel and domains** — your apps on a domain you own, like
 `meals.yourdomain.com`, through a Cloudflare Tunnel. A small connector on this
@@ -216,6 +231,7 @@ manager/               the control panel (Node, no dependencies)
 nextcloud/             the Nextcloud image build
 familyhub/             Family Hub, built here into its image
 aliases/               Email Aliases, built here into its image
+vault/                 the password vault's HTTPS front door (Caddy)
 conf/                  generated state: settings, port and mount overrides,
                        build records
 .env                   generated secrets, app passwords and tokens, and the

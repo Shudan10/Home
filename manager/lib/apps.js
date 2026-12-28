@@ -4,6 +4,7 @@ import crypto from 'node:crypto';
 import { COMPOSE_FILE, CONF_DIR } from './paths.js';
 import { readJson, writeJson, updateEnvFile, readEnvFile } from './store.js';
 import { builtOn, envMap, resolveTag, tagExists } from './registry.js';
+import * as vault from './vault.js';
 
 /**
  * The applications this home server can run.
@@ -85,6 +86,19 @@ export const APPS = {
             web: { port: 8080, label: 'Email Aliases web', hostPort: 8084 },
         },
     },
+
+    passwords: {
+        label: 'Passwords',
+        // Vaultwarden, pulled, with Caddy built here from vault/ in front of it
+        // for HTTPS. Home network only: never on the tunnel (see lib/vault.js).
+        profile: 'passwords',
+        services: ['vaultwarden', 'vault-proxy'],
+        container: 'quickstart-home-vaultwarden',
+        publish: { hostname: 'vault-proxy', port: 443 },
+        ports: {
+            web: { port: 443, label: 'Passwords (HTTPS)', hostPort: 443 },
+        },
+    },
 };
 
 export const DEFAULT_APPS_CONFIG = {
@@ -145,6 +159,13 @@ export const DEFAULT_APPS_CONFIG = {
         enabled: false,
         publish: { web: true },
         hostPort: 8084,
+    },
+    // 443, so the vault's address has no port in it. Always published: the
+    // Bitwarden apps reach it on the home network, and there is no other way in.
+    passwords: {
+        enabled: false,
+        publish: { web: true },
+        hostPort: 443,
     },
 };
 
@@ -489,6 +510,30 @@ export function validateAppsConfig(input, { lockedAdminUser = null } = {}) {
         cfg.aliases.hostPort = aport;
     }
 
+    // --- Passwords ---
+    const pw = input.passwords ?? {};
+    cfg.passwords.enabled = Boolean(pw.enabled);
+    cfg.passwords.publish = { web: true };
+    const pport = Number(pw.hostPort ?? DEFAULT_APPS_CONFIG.passwords.hostPort);
+    const ptaken = reservedHostPorts().get(pport);
+    const pclash = [
+        cfg.nextcloud.publish.web && pport === Number(cfg.nextcloud.hostPort) ? 'Nextcloud' : null,
+        cfg.jellyfin.publish.web && pport === Number(cfg.jellyfin.hostPort) ? 'Jellyfin' : null,
+        cfg.mealplan.publish.web && pport === Number(cfg.mealplan.hostPort) ? 'Family Hub' : null,
+        cfg.aliases.publish.web && pport === Number(cfg.aliases.hostPort) ? 'Email Aliases' : null,
+    ].find(Boolean);
+    // 443 is allowed though it is below 1024: it is the one that gives the
+    // vault an address with no port, and Docker publishes it as root.
+    if (!Number.isInteger(pport) || (pport !== 443 && (pport < 1024 || pport > 65535))) {
+        errors.push('The Passwords port must be 443, or between 1024 and 65535.');
+    } else if (pclash) {
+        errors.push(`Port ${pport} is where ${pclash} is published, so Passwords cannot take it too.`);
+    } else if (ptaken) {
+        errors.push(`Port ${pport} is already used by ${ptaken}, so Passwords cannot start on it.`);
+    } else {
+        cfg.passwords.hostPort = pport;
+    }
+
     return { cfg, errors };
 }
 
@@ -520,7 +565,9 @@ export async function hasRenderDevice(docker) {
  * the moment somebody asks for it, rather than failing later with a switch
  * that flips on and straight back off.
  */
-export function appBlockers() {
+export function appBlockers(name) {
+    // The vault cannot serve anything until it has its name and certificate token.
+    if (name === 'passwords') return vault.blockers();
     return [];
 }
 
@@ -593,7 +640,7 @@ export function renderAppsPortsOverride(cfg) {
         '# mounted, and whether a GPU is passed through.',
     ];
     const blocks = [];
-    const published = { nextcloud: [], jellyfin: [], mealplan: [], aliases: [] };
+    const published = { nextcloud: [], jellyfin: [], mealplan: [], aliases: [], passwords: [] };
 
     if (composeDefines('nextcloud')) {
         blocks.push('  nextcloud:');
@@ -678,6 +725,14 @@ export function renderAppsPortsOverride(cfg) {
         } else {
             blocks.push('      []');
         }
+    }
+
+    // The vault's HTTPS, on the front door rather than on Vaultwarden itself.
+    if (composeDefines('vault-proxy')) {
+        blocks.push('  vault-proxy:');
+        blocks.push('    ports:');
+        blocks.push(`      - "0.0.0.0:${cfg.passwords.hostPort}:443/tcp"`);
+        published.passwords = [cfg.passwords.hostPort];
     }
 
     // `services:` is only written when something goes under it. A bare
@@ -871,6 +926,7 @@ async function upstreamImage(name, docker) {
         // the pin exists to refuse.
         return `jellyfin/jellyfin:${readEnvFile().JELLYFIN_VERSION || 'latest'}`;
     }
+    if (name === 'passwords') return `vaultwarden/server:${readEnvFile().VAULTWARDEN_VERSION || 'alpine'}`;
     throw new Error(`${APPS[name]?.label ?? name} is not made from a Docker Hub image.`);
 }
 
@@ -910,6 +966,7 @@ function imageVersions(name, env, labels) {
     if (name === 'nextcloud') return [['PHP', env.PHP_VERSION], ['Nextcloud', env.NEXTCLOUD_VERSION]];
     if (name === 'jellyfin') return [['Jellyfin', labels['org.opencontainers.image.version']]];
     if (name === 'mealplan' || name === 'aliases') return [['Node', env.NODE_VERSION]];
+    if (name === 'passwords') return [['Vaultwarden', labels['org.opencontainers.image.version']]];
     return [];
 }
 

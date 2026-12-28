@@ -144,6 +144,7 @@ confirm "Proceed?" || { echo "Nothing was removed."; exit 0; }
 # Everything below that depends on the install's own settings reads them now,
 # before any of it is removed.
 JELLYFIN_TAG="$(tag_from_env JELLYFIN_VERSION latest)"
+VAULTWARDEN_TAG="$(tag_from_env VAULTWARDEN_VERSION alpine)"
 TUNNEL_TAG="$(tag_from_env TUNNEL_VERSION 2026.10.7)"
 NEXTCLOUD_TAG="$(tag_from_env NEXTCLOUD_TAG stable)"
 GUI_PORT_IN_USE="$(env_get GUI_PORT 8420)"
@@ -223,7 +224,7 @@ if command -v docker >/dev/null 2>&1 && d info >/dev/null 2>&1; then
         # compose and their containers and volumes are left behind as orphans.
         # Jellyfin and Meal Plan were missing here, so an uninstall left both
         # running, with their data.
-        down=(--profile nextcloud --profile jellyfin --profile mealplan --profile aliases --profile tunnel --profile mullvad down --remove-orphans --rmi local)
+        down=(--profile nextcloud --profile jellyfin --profile mealplan --profile aliases --profile passwords --profile tunnel --profile mullvad down --remove-orphans --rmi local)
         [ "$KEEP_DATA" = "1" ] || down+=(--volumes)
         d compose "${compose_files[@]}" --project-directory "$STACK_DIR" "${down[@]}" 2>/dev/null \
             || warn "compose down reported an error; removing objects individually."
@@ -244,6 +245,7 @@ if command -v docker >/dev/null 2>&1 && d info >/dev/null 2>&1; then
                quickstart-home-nextcloud quickstart-home-nextcloud-db \
                quickstart-home-nextcloud-redis quickstart-home-nextcloud-imaginary \
                quickstart-home-jellyfin quickstart-home-mealplan quickstart-home-aliases \
+               quickstart-home-vaultwarden quickstart-home-vault-proxy \
                quickstart-home-proxy \
                quickstart-home-panel-update quickstart-home-panel-restart quickstart-home-teardown; do
         d container inspect "$name" >/dev/null 2>&1 || continue
@@ -271,7 +273,8 @@ if command -v docker >/dev/null 2>&1 && d info >/dev/null 2>&1; then
         for image in "cloudflare/cloudflared:$TUNNEL_TAG" tailscale/tailscale:v1.104 \
                      node:22-alpine alpine:3.21 docker:29.9.3-cli \
                      mariadb:10.11 redis:7-alpine nextcloud/aio-imaginary:latest "nextcloud:$NEXTCLOUD_TAG" \
-                     "jellyfin/jellyfin:$JELLYFIN_TAG" \
+                     "jellyfin/jellyfin:$JELLYFIN_TAG" "vaultwarden/server:$VAULTWARDEN_TAG" \
+                     caddy:2.11.9 caddy:2.11.9-builder \
                      nginx:1.27-alpine certbot/certbot:latest docker:cli; do
             d image inspect "$image" >/dev/null 2>&1 || continue
             if d rmi "$image" >/dev/null 2>&1; then
@@ -290,7 +293,8 @@ if command -v docker >/dev/null 2>&1 && d info >/dev/null 2>&1; then
         # Keep in step with VOLUMES in manager/lib/selfservice.js.
         volumes=" quickstart-home-nextcloud-db-data quickstart-home-nextcloud-data \
 quickstart-home-jellyfin-config quickstart-home-jellyfin-cache quickstart-home-mealplan-data \
-quickstart-home-aliases-data quickstart-home-mullvad-tailscale "
+quickstart-home-aliases-data quickstart-home-vaultwarden-data quickstart-home-vault-caddy-data \
+quickstart-home-vault-caddy-config quickstart-home-mullvad-tailscale "
         while read -r v; do
             [ -n "$v" ] || continue
             case "$volumes" in *" $v "*) ;; *) volumes="$volumes$v " ;; esac
