@@ -16,15 +16,18 @@
 <meta name="mobile-web-app-capable" content="yes">
 <meta name="apple-mobile-web-app-capable" content="yes">
 <meta name="apple-mobile-web-app-title" content="Home">
-<!-- black-translucent puts the page behind the status bar, which is only
-     sensible because of viewport-fit and the safe-area padding above. -->
-<meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
-<!-- Matched to --bg in each scheme, so the browser chrome and the page agree. -->
-<meta name="theme-color" media="(prefers-color-scheme: dark)" content="#141518">
-<meta name="theme-color" media="(prefers-color-scheme: light)" content="#e8e8e8">
+<!-- "default": the status bar takes the page's colour, light or dark, with
+     text that reads on it. -->
+<meta name="apple-mobile-web-app-status-bar-style" content="default">
+<!-- Matched to --bg in each look; themes.js keeps them right when a look is
+     chosen in Global settings. -->
+<meta name="theme-color" media="(prefers-color-scheme: dark)" content="#000000">
+<meta name="theme-color" media="(prefers-color-scheme: light)" content="#f2f2f7">
 
 <link rel="stylesheet" href="/style.css">
 <link rel="stylesheet" href="/look.css">
+<!-- The saved theme and appearance, before anything is drawn. -->
+<script src="/themes.js"></script>
 <!-- A file, not an inline data URI: replace manager/public/favicon.svg to
      change it and nothing here has to be edited. -->
 <link rel="icon" type="image/svg+xml" href="favicon.svg">
@@ -1249,8 +1252,36 @@
         <button class="subtab-btn active" data-subtab="global-updates">Updates</button>
         <button class="subtab-btn" data-subtab="global-password">Password</button>
         <button class="subtab-btn" data-subtab="global-address">Panel address</button>
+        <button class="subtab-btn" data-subtab="global-look">Appearance</button>
         <button class="subtab-btn" data-subtab="global-remove">Remove everything</button>
       </nav>
+
+      <!-- Light or dark, and an accent colour: the same choices as Family
+           Hub's, saved in this browser. See themes.js. -->
+      <div id="sub-global-look" class="subtab">
+        <div class="grid">
+          <article class="card span2">
+            <h3>Appearance</h3>
+            <div class="segmented appearance" id="appearance" role="radiogroup" aria-label="Appearance">
+              <button type="button" role="radio" data-appearance="auto">Automatic</button>
+              <button type="button" role="radio" data-appearance="light">Light</button>
+              <button type="button" role="radio" data-appearance="dark">Dark</button>
+            </div>
+            <p class="muted" id="appearance-hint"></p>
+          </article>
+          <article class="card span2">
+            <h3>Theme</h3>
+            <p class="muted">
+              The colour of the buttons, the selected page and the switches.
+              Saved in this browser, so each computer or phone can have its own.
+            </p>
+            <h4 class="theme-group-title">Colours</h4>
+            <div class="theme-grid" id="theme-grid-colour"></div>
+            <h4 class="theme-group-title">Holidays</h4>
+            <div class="theme-grid" id="theme-grid-holiday"></div>
+          </article>
+        </div>
+      </div>
 
       <div id="sub-global-updates" class="subtab active">
         <div class="grid">

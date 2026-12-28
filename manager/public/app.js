@@ -4701,3 +4701,83 @@ $('apps-update-all').addEventListener('click', async () => {
     if (!ok) return;
     for (const n of ready) $(`${n}-update`).click();
 });
+
+// ------------------------------------------------------------ appearance ---
+
+/*
+ * Global settings → Appearance: light, dark or the device's, and a theme,
+ * which is the accent colour (themes.js). Both are saved in this browser.
+ */
+function make(tag, className, text) {
+    const node = document.createElement(tag);
+    if (className) node.className = className;
+    if (text !== undefined) node.textContent = text;
+    return node;
+}
+
+/* A theme's card: a small picture of the panel in it, in the look it would have. */
+function themeCard(theme, active) {
+    const card = make('button', `theme-card${active ? ' is-active' : ''}`);
+    card.type = 'button';
+    card.dataset.theme = theme.id;
+    card.setAttribute('aria-pressed', String(active));
+    const scheme = schemeFor(theme);
+    const preview = make('span', `theme-preview${scheme ? ` tp-${scheme}` : ''}`);
+    preview.style.setProperty('--pv-accent-l', theme.accent[0]);
+    preview.style.setProperty('--pv-accent-d', theme.accent[1]);
+    preview.style.setProperty('--pv-on-l', theme.on[0]);
+    preview.style.setProperty('--pv-on-d', theme.on[1]);
+    const panel = make('span', 'tp-panel');
+    panel.append(make('span', 'tp-day', 'Nextcloud'), make('span', 'tp-meal', 'Running'));
+    preview.append(panel, make('span', 'tp-button', 'Update'));
+    if (theme.mark) preview.append(Object.assign(make('span', 'tp-mark', theme.mark), { ariaHidden: 'true' }));
+    const label = make('span', 'theme-label');
+    label.append(make('span', 'theme-name', theme.motif ? `${theme.motif} ${theme.name}` : theme.name));
+    if (theme.note) label.append(make('span', 'theme-note', theme.note));
+    card.append(preview, label);
+    return card;
+}
+
+function renderAppearance() {
+    const current = readAppearance();
+    for (const b of document.querySelectorAll('#appearance [data-appearance]')) {
+        const on = b.dataset.appearance === current;
+        b.classList.toggle('is-active', on);
+        b.setAttribute('aria-checked', String(on));
+    }
+    const theme = themeById(readSavedTheme());
+    $('appearance-hint').textContent =
+        current === 'auto'
+            ? theme.scheme
+                ? `The ${theme.name} theme is ${theme.scheme} on Automatic.`
+                : "Light or dark with this device's own setting."
+            : `Always ${current} in this browser, whatever the device is set to.`;
+}
+
+function renderThemes() {
+    renderAppearance();
+    const current = readSavedTheme();
+    for (const group of ['colour', 'holiday']) {
+        $(`theme-grid-${group}`).replaceChildren(
+            ...THEMES.filter((t) => t.group === group).map((t) => themeCard(t, t.id === current)),
+        );
+    }
+}
+
+for (const b of document.querySelectorAll('#appearance [data-appearance]')) {
+    b.addEventListener('click', () => {
+        saveAppearance(b.dataset.appearance);
+        applyTheme(readSavedTheme());
+        renderThemes();
+    });
+}
+for (const group of ['colour', 'holiday']) {
+    $(`theme-grid-${group}`).addEventListener('click', (e) => {
+        const card = e.target.closest('.theme-card');
+        if (!card) return;
+        const theme = applyTheme(card.dataset.theme);
+        saveTheme(theme.id);
+        renderThemes();
+    });
+}
+renderThemes();

@@ -173,6 +173,11 @@ certificate only covers that. And Cloudflare's terms limit serving a lot of
 video through it on the free plan, so Jellyfin through a tunnel works but is
 the kind of use Cloudflare reserves the right to slow down.
 
+The panel is in the look of Apple's own apps, light or dark with your
+device. **Global settings › Appearance** pins it to Light or Dark and picks a
+theme — the accent colour, the same set Family Hub has, holidays included.
+Both are saved in the browser, so each computer or phone keeps its own.
+
 ## Staying up to date
 
 The panel checks once an hour whether it, or any app you have installed, has a

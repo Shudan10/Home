@@ -1,9 +1,14 @@
 /*
- * The SimpleTV look, over style.css: the same dark blue-black, the Inter type,
- * soft rounded cards and pill buttons, all in blue. Loaded
- * after style.css and only changes how things look; style.css keeps the
- * layout. Inter is served from fonts/ (SIL Open Font License,
- * fonts/LICENSE.txt), so phones show it too rather than falling back.
+ * The panel in the look of Apple's own apps, over style.css -- the same look
+ * as Family Hub. Light or dark with the device (or as chosen under Global
+ * settings → Appearance), iOS's grey page with white cards on it, the system
+ * font, hairline separators, a blurred sidebar and toolbar, and one accent
+ * colour, which is the theme (themes.js). Loaded after style.css and only
+ * changes how things look; style.css keeps the layout.
+ *
+ * Inter is still served from fonts/ (SIL Open Font License,
+ * fonts/LICENSE.txt), as the stand-in for Apple's font on machines that do
+ * not have it: it was drawn to sit close to San Francisco.
  */
 
 @font-face {
@@ -13,208 +18,466 @@
     font-display: swap;
 }
 
-/* After style.css's light and dark sets, so this one wins in both: SimpleTV
-   is dark whatever the device prefers. */
+/* ------------------------------------------------------------- colours -- */
+
 :root {
-    color-scheme: dark;
-    --bg: #0a0c11;
-    --bg2: #10131a;
-    --panel: #161a23;
-    --panel-2: #1d222d;
-    --line: rgb(255 255 255 / 0.08);
-    --line-strong: rgb(255 255 255 / 0.14);
-    --text: #f3f5f9;
-    --muted: #9aa3b4;
-    --dim: #6b7384;
-    --accent: #5b8cff;
-    --accent-dim: rgb(91 140 255 / 0.35);
-    /* A lighter blue, for glows and highlights. Blue, not violet: the whole
-       look stays blue. */
-    --accent-glow: #8fb0ff;
-    --on-accent: #ffffff;
-    --danger: #ff6b6b;
-    --warn: #ffb547;
-    --ok: #3ccf8e;
+    color-scheme: light;
+    --bg: #f2f2f7;
+    --bg2: #ffffff;
+    --panel: #ffffff;
+    --panel-2: #f2f2f7;
+    --fill: rgb(118 118 128 / 0.12);
+    --line: rgb(60 60 67 / 0.17);
+    --line-strong: rgb(60 60 67 / 0.29);
+    --text: #000000;
+    --muted: #6e6e73;
+    --dim: #8e8e93;
+    --faint: #c4c4c7;
+    --material: rgb(246 246 248 / 0.84);
+    --selected: #ffffff;
+    --code-bg: #1c1c1e;
+    --code-text: #e5e5ea;
+
+    --accent: var(--accent-l, #007aff);
+    --on-accent: var(--on-accent-l, #ffffff);
+    --tint: color-mix(in srgb, var(--accent) 12%, transparent);
+    --accent-dim: var(--tint);
+    --accent-glow: var(--accent);
+
+    --danger: #d70015;
+    --warn: #b25000;
+    --ok: #248a3d;
+
     --radius: 14px;
-    --sans: "Inter", "Noto Sans", system-ui, -apple-system, "Segoe UI", sans-serif;
-    --scrim: rgb(5 6 9 / 0.72);
-    --shadow-1: none;
-    --shadow-2: 0 18px 40px rgb(0 0 0 / 0.45);
-    --shadow-3: 0 30px 80px rgb(0 0 0 / 0.6);
-    --glow-1: 0 0 0 1px rgb(91 140 255 / 0.4), 0 0 14px rgb(91 140 255 / 0.22);
-    --glow-2: 0 0 0 1px rgb(91 140 255 / 0.65), 0 0 22px rgb(91 140 255 / 0.4);
+    --sans: -apple-system, BlinkMacSystemFont, "SF Pro Text", "Inter", system-ui, "Segoe UI", sans-serif;
+    --display: -apple-system, BlinkMacSystemFont, "SF Pro Display", "Inter", system-ui, "Segoe UI", sans-serif;
+    --scrim: rgb(0 0 0 / 0.32);
+    --shadow-1: 0 1px 2px rgb(0 0 0 / 0.04), 0 1px 1px rgb(0 0 0 / 0.02);
+    --shadow-2: 0 8px 28px rgb(0 0 0 / 0.12);
+    --shadow-3: 0 18px 60px rgb(0 0 0 / 0.22);
+    --glow-1: 0 0 0 1px color-mix(in srgb, var(--accent) 35%, transparent);
+    --glow-2: 0 0 0 2px color-mix(in srgb, var(--accent) 55%, transparent);
+    --glow-of: 0 0 0;
     --glow-text: none;
     --glow-soft: none;
-    --glow-hard: 0 0 0 1px rgb(91 140 255 / 0.45);
+    --glow-hard: 0 0 0 1px color-mix(in srgb, var(--accent) 45%, transparent);
     --grid-line: transparent;
+}
+
+/* Dark: the device's, unless Appearance says light; or Appearance says dark.
+   The same block twice, as a media query cannot share a rule with a selector. */
+@media (prefers-color-scheme: dark) {
+    :root:not([data-scheme="light"]) {
+        color-scheme: dark;
+        --bg: #000000;
+        --bg2: #1c1c1e;
+        --panel: #1c1c1e;
+        --panel-2: #2c2c2e;
+        --fill: rgb(118 118 128 / 0.24);
+        --line: rgb(84 84 88 / 0.6);
+        --line-strong: rgb(120 120 128 / 0.7);
+        --text: #ffffff;
+        --muted: #98989f;
+        --dim: #8e8e93;
+        --faint: #48484a;
+        --material: rgb(22 22 24 / 0.8);
+        --selected: #636366;
+        --code-bg: #0c0c0e;
+        --accent: var(--accent-d, #0a84ff);
+        --on-accent: var(--on-accent-d, #ffffff);
+        --danger: #ff453a;
+        --warn: #ff9f0a;
+        --ok: #30d158;
+        --scrim: rgb(0 0 0 / 0.55);
+        --shadow-1: none;
+        --shadow-2: 0 8px 28px rgb(0 0 0 / 0.5);
+        --shadow-3: 0 18px 60px rgb(0 0 0 / 0.7);
+    }
+}
+:root[data-scheme="dark"] {
+    color-scheme: dark;
+    --bg: #000000;
+    --bg2: #1c1c1e;
+    --panel: #1c1c1e;
+    --panel-2: #2c2c2e;
+    --fill: rgb(118 118 128 / 0.24);
+    --line: rgb(84 84 88 / 0.6);
+    --line-strong: rgb(120 120 128 / 0.7);
+    --text: #ffffff;
+    --muted: #98989f;
+    --dim: #8e8e93;
+    --faint: #48484a;
+    --material: rgb(22 22 24 / 0.8);
+    --selected: #636366;
+    --code-bg: #0c0c0e;
+    --accent: var(--accent-d, #0a84ff);
+    --on-accent: var(--on-accent-d, #ffffff);
+    --danger: #ff453a;
+    --warn: #ff9f0a;
+    --ok: #30d158;
+    --scrim: rgb(0 0 0 / 0.55);
+    --shadow-1: none;
+    --shadow-2: 0 8px 28px rgb(0 0 0 / 0.5);
+    --shadow-3: 0 18px 60px rgb(0 0 0 / 0.7);
 }
 
 body {
     background: var(--bg);
     font-family: var(--sans);
-    font-feature-settings: "cv11", "ss01";
+    letter-spacing: -0.01em;
     -webkit-font-smoothing: antialiased;
 }
-/* One soft pool of blue light behind the top left instead of the grid. */
-body::before {
-    background: radial-gradient(ellipse 80ch 50ch at 12% -10%, rgb(26 35 64 / 0.9), transparent 70%);
-}
+/* No grid and no glow behind the page: Apple's pages are plain. */
+body::before { display: none; }
+/* A holiday washes the page in its colour; the cards stay as they are. */
+:root[data-holiday] body { background: color-mix(in srgb, var(--accent) 7%, var(--bg)); }
 
-/* style.css sets these in mono; SimpleTV keeps mono for addresses only. */
+/* style.css sets these in mono; only addresses, versions and logs stay mono. */
 .subtab-btn,
 .card h3,
 .kv dt,
 input,
 select,
+textarea,
 button {
     font-family: var(--sans);
 }
+h1, h2, h3, h4 { font-family: var(--display); letter-spacing: -0.02em; }
 
-/* ------------------------------------------------------------- the mark */
+/* -------------------------------------------------------------- the mark -- */
 
-/* The panel's white house on a blue square. */
+/* The panel's white house on a square of the accent. */
 .brand-mark {
-    width: 22px;
-    height: 22px;
+    width: 26px;
+    height: 26px;
     border-radius: 7px;
     flex: none;
-    background: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32' fill='none' stroke='%23fff' stroke-width='2.6' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M6 15.5 16 7l10 8.5'/%3E%3Cpath d='M9 14.5V25h14V14.5'/%3E%3Cpath d='M13.5 25v-5.5h5V25'/%3E%3C/svg%3E") center / 82% no-repeat, linear-gradient(160deg, #7aa2ff, #3f6fe0);
-    box-shadow: 0 0 14px rgb(91 140 255 / 0.45);
+    background: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32' fill='none' stroke='%23fff' stroke-width='2.6' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M6 15.5 16 7l10 8.5'/%3E%3Cpath d='M9 14.5V25h14V14.5'/%3E%3Cpath d='M13.5 25v-5.5h5V25'/%3E%3C/svg%3E") center / 80% no-repeat,
+        linear-gradient(180deg, color-mix(in srgb, var(--accent) 80%, #fff), var(--accent));
+    box-shadow: 0 1px 3px rgb(0 0 0 / 0.18);
 }
-.brand { font-weight: 700; letter-spacing: 0.01em; }
-.login-card .brand { display: flex; align-items: center; gap: 10px; font-size: 20px; }
+.brand { font-family: var(--display); font-weight: 700; font-size: 17px; letter-spacing: -0.02em; }
+.login-card .brand { display: flex; align-items: center; gap: 10px; font-size: 24px; }
+.login-card .brand-mark { width: 40px; height: 40px; border-radius: 10px; }
 
-/* ----------------------------------------------------------- surfaces */
+/* -------------------------------------------------------- bars and chrome -- */
 
-.sidebar,
+/* The sidebar as in macOS and iPadOS: translucent, the places in rows, the
+   chosen one filled in the accent. */
+.sidebar {
+    background: var(--material);
+    backdrop-filter: saturate(180%) blur(20px);
+    -webkit-backdrop-filter: saturate(180%) blur(20px);
+    border-right: 0.5px solid var(--line);
+}
 .topbar {
-    background: rgb(16 19 26 / 0.92);
-    border-color: var(--line);
+    background: var(--material);
+    backdrop-filter: saturate(180%) blur(20px);
+    -webkit-backdrop-filter: saturate(180%) blur(20px);
+    border-bottom: 0.5px solid var(--line);
+    min-height: 60px;
 }
-.topbar { backdrop-filter: blur(8px); }
-.topbar h1 { font-size: 18px; font-weight: 700; }
+.topbar h1 { font-size: 24px; font-weight: 700; }
+/* A holiday's motif beside the page title, and a faint mark in the corner. */
+#page-title::after { content: var(--theme-motif, none); margin-left: 0.35em; font-size: 0.85em; }
+.content::after {
+    content: var(--theme-mark, none);
+    position: fixed;
+    right: 36px;
+    bottom: 24px;
+    font-size: 200px;
+    line-height: 1;
+    opacity: 0.08;
+    pointer-events: none;
+    z-index: -1;
+}
+
+.nav-group-title {
+    font-size: 12px;
+    font-weight: 600;
+    letter-spacing: 0;
+    text-transform: none;
+    color: var(--dim);
+    opacity: 1;
+    padding-top: 6px;
+}
+.nav-row { border-radius: 9px; position: relative; }
+.nav-row:hover { background: var(--fill); }
+.nav-item { font-weight: 500; font-size: 14.5px; color: var(--text); border: 0; background: none; padding-block: 8px; }
+.nav-item:hover:not(:disabled) { background: none; }
+.nav-item svg { color: var(--accent); }
+.nav-row.active { background: var(--accent); box-shadow: none; }
+.nav-row.active::before { display: none; }
+.nav-row.active .nav-item,
+.nav-row.active:hover .nav-item { color: var(--on-accent); font-weight: 600; }
+.nav-row.active .nav-item svg { color: var(--on-accent); filter: none; }
+.nav-row.active .nav-dot { border-color: color-mix(in srgb, var(--on-accent) 60%, transparent); }
+.nav-row.active .nav-count { background: var(--on-accent); color: var(--accent); }
+.nav-row.active .switch input:checked + .track { background: color-mix(in srgb, var(--on-accent) 45%, transparent); }
+
+/* ------------------------------------------------------------------ cards -- */
 
 .card,
 .login-card,
+.log-tile,
+.action-card,
 dialog {
     background: var(--panel);
-    border: 1px solid var(--line);
+    border: 0;
     border-radius: var(--radius);
+    box-shadow: var(--shadow-1);
 }
-.card:hover { border-color: var(--line-strong); }
-/* The glowing hairline along each card's top edge is not part of this look. */
-.card::after { display: none; }
+.card:hover { border-color: transparent; }
+.card::after,
+.danger-zone::after { display: none; }
 .card h3 {
-    font-size: 15px;
+    font-family: var(--display);
+    font-size: 17px;
     font-weight: 700;
-    letter-spacing: 0;
+    letter-spacing: -0.015em;
     text-transform: none;
     color: var(--text);
     opacity: 1;
     text-shadow: none;
 }
+.danger-zone { box-shadow: 0 0 0 1px color-mix(in srgb, var(--danger) 35%, transparent); }
 .danger-zone h3 { color: var(--danger); }
-.kv dt { font-size: 12px; letter-spacing: 0.02em; text-transform: none; font-weight: 600; }
-th { font-weight: 600; letter-spacing: 0.02em; text-transform: none; }
+.login-card { box-shadow: var(--shadow-3); border-radius: 20px; padding: 34px 28px; }
+.kv dt { font-size: 12px; letter-spacing: 0; text-transform: none; font-weight: 500; color: var(--muted); }
+.kv dd { font-variant-numeric: tabular-nums; }
+th { font-weight: 500; font-size: 12px; letter-spacing: 0; text-transform: none; color: var(--muted); }
+td, th { border-color: var(--line); }
 dialog { box-shadow: var(--shadow-3); }
-dialog::backdrop { background: var(--scrim); backdrop-filter: blur(6px); }
-
-/* -------------------------------------------------------------- navigation */
-
-.nav-item { font-weight: 600; }
-.nav-row { border-radius: 12px; }
-.nav-row:hover { background: rgb(255 255 255 / 0.04); }
-.nav-row.active { background: var(--panel-2); box-shadow: none; }
-.nav-row.active::before { display: none; }
-.nav-row.active .nav-item svg { color: var(--accent); filter: none; }
-.nav-group-title { font-weight: 600; }
-
-/* Tabs inside a page are pills, as SimpleTV's top tabs are. */
-.subtab-btn {
-    border: 0;
-    border-radius: 999px;
-    padding: 7px 15px;
-    font-weight: 600;
-    font-size: 14px;
-    letter-spacing: 0;
+dialog::backdrop { background: var(--scrim); backdrop-filter: none; }
+.dialog-close {
+    display: inline-grid;
+    place-items: center;
+    width: 30px;
+    height: 30px;
+    padding: 0;
+    border-radius: 50%;
+    background: var(--fill);
     color: var(--muted);
 }
-.subtab-btn:hover { color: var(--text); background: rgb(255 255 255 / 0.05); }
+
+/* The tabs inside a page: iOS's segmented control, a grey track with the
+   chosen segment raised in white. */
+.subnav {
+    display: inline-flex;
+    flex-wrap: wrap;
+    gap: 2px;
+    padding: 2px;
+    border: 0;
+    border-radius: 9px;
+    background: var(--fill);
+    max-width: 100%;
+}
+.subtab-btn {
+    border: 0;
+    border-radius: 7px;
+    padding: 6px 14px;
+    font-weight: 500;
+    font-size: 13.5px;
+    letter-spacing: 0;
+    color: var(--text);
+    background: none;
+}
+.subtab-btn:hover { color: var(--text); background: color-mix(in srgb, var(--selected) 40%, transparent); }
 .subtab-btn.active {
     color: var(--text);
-    background: var(--panel-2);
-    box-shadow: inset 0 0 0 1px var(--line-strong);
+    font-weight: 600;
+    background: var(--selected);
+    border-bottom-color: transparent;
+    box-shadow: 0 3px 8px rgb(0 0 0 / 0.12), 0 3px 1px rgb(0 0 0 / 0.04);
     text-shadow: none;
 }
 
-/* --------------------------------------------------------------- controls */
+/* --------------------------------------------------------------- controls -- */
 
+/* Apple's three: grey (the default), filled in the accent, and tinted. */
 button {
-    border-radius: 999px;
+    border: 1px solid transparent;
+    border-radius: 10px;
     padding: 8px 16px;
-    font-weight: 600;
-    background: var(--panel-2);
-    border: 1px solid var(--line);
+    font-weight: 590;
+    color: var(--accent);
+    background: var(--fill);
+    box-shadow: none;
 }
-button:hover:not(:disabled) { border-color: var(--line-strong); background: #242a37; }
+button:hover:not(:disabled) { border-color: transparent; filter: brightness(0.96); }
+button:active:not(:disabled) { opacity: 0.65; }
 button.primary {
     background: var(--accent);
     border-color: transparent;
-    color: #ffffff;
-    box-shadow: 0 6px 18px rgb(91 140 255 / 0.3);
+    color: var(--on-accent);
+    box-shadow: none;
 }
-button.primary:hover:not(:disabled) { background: #6d98ff; border-color: transparent; }
-button.ghost { background: transparent; }
-button.danger, button.ghost.danger { color: #ffb4b4; }
-.icon-button, .nav-item, .dialog-close { border-radius: 10px; }
-.nav-item { border: 0; background: none; padding-block: 9px; }
-.nav-item:hover:not(:disabled) { background: none; }
-.icon-button { padding: 6px; }
+button.primary:hover:not(:disabled) { background: var(--accent); filter: brightness(1.08); border-color: transparent; }
+button.ghost { background: var(--tint); color: var(--accent); }
+button.danger,
+button.ghost.danger { color: var(--danger); background: color-mix(in srgb, var(--danger) 11%, transparent); }
+button.danger:hover:not(:disabled) { background: color-mix(in srgb, var(--danger) 16%, transparent); color: var(--danger); }
+.icon-button { border-radius: 8px; padding: 6px; background: none; color: var(--accent); }
+.icon-button:hover { background: var(--fill); }
+.nav-item, .svc-filter, .subtab-btn, .theme-card, .zoom-btn { box-shadow: none; }
 
 input,
 select,
 textarea {
-    background: var(--bg2);
-    border: 1px solid var(--line);
+    background: var(--fill);
+    border: 1px solid transparent;
     border-radius: 10px;
+    color: var(--text);
 }
+input::placeholder, textarea::placeholder { color: var(--dim); }
 input:focus,
 select:focus,
 textarea:focus {
-    border-color: rgb(91 140 255 / 0.7);
-    box-shadow: 0 0 0 3px rgb(91 140 255 / 0.18);
+    border-color: transparent;
+    background: color-mix(in srgb, var(--fill) 50%, var(--panel));
+    box-shadow: 0 0 0 3px color-mix(in srgb, var(--accent) 35%, transparent);
     outline: none;
 }
-:focus-visible { outline: 2px solid #ffffff; outline-offset: 2px; }
+:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
 
-.pill { border-radius: 999px; text-transform: none; letter-spacing: 0; font-weight: 600; }
-.badge { border-radius: 999px; }
-
-/* Meters stay plain blue; style.css still turns them amber and red as they fill. */
-.meter { height: 8px; background: rgb(255 255 255 / 0.1); }
-.meter-fill { background: var(--accent); }
-.meter-pct { font-weight: 750; }
-
-.logview, .args, pre {
-    background: #05060a;
-    border: 1px solid var(--line);
-    border-radius: 12px;
-    color: #aeb7c7;
+/* iOS's switch: a pill that fills with the accent, and a white knob with a shadow. */
+.switch .track {
+    background: var(--fill);
+    border: 0;
+    border-radius: 999px;
+    transition: background 0.2s ease;
 }
+.switch .track::before {
+    left: 2px;
+    background: #ffffff;
+    box-shadow: 0 2px 5px rgb(0 0 0 / 0.18), 0 1px 1px rgb(0 0 0 / 0.08);
+    transition: transform 0.2s cubic-bezier(0.3, 1.2, 0.6, 1);
+}
+.switch input:checked + .track { background: var(--accent); border-color: transparent; }
+.switch input:checked + .track::before { background: #ffffff; }
+.switch .track::before { width: 18px; height: 18px; }
+.switch input:checked + .track::before { transform: translate(18px, -50%); }
+.toggle-row .switch { width: 51px; height: 31px; flex-basis: 51px; }
+.toggle-row .switch .track::before { width: 27px; height: 27px; }
+.toggle-row .switch input:checked + .track::before { transform: translate(20px, -50%); }
+.switch.mini .track::before { width: 12px; height: 12px; }
+.switch.mini input:checked + .track::before { transform: translate(12px, -50%); }
+
+.pill { border-radius: 999px; text-transform: none; letter-spacing: 0; font-weight: 600; background: var(--tint); color: var(--accent); }
+.badge { border-radius: 999px; border: 0; background: var(--fill); }
+.tag { border: 0; background: var(--fill); font-weight: 600; }
+.svc-filter { border: 0; background: var(--fill); color: var(--text); font-weight: 500; }
+.svc-filter.active { background: var(--accent); color: var(--on-accent); border-color: transparent; }
+
+/* Meters are Apple's progress bars: thin, on a grey track. style.css still
+   turns them amber and red as they fill. */
+.meter { height: 6px; background: var(--fill); border-radius: 999px; }
+.meter-fill { background: var(--accent); border-radius: 999px; }
+.meter-pct { font-family: var(--display); font-weight: 700; }
+
+.logview, .args, pre, .queue-log, .action-log, .queue-peek-log {
+    background: var(--code-bg);
+    border: 0;
+    border-radius: 12px;
+    color: var(--code-text);
+}
+
+.update-banner { border-bottom: 0.5px solid var(--line); background: var(--panel); }
+.update-banner-row { background: var(--tint); }
+.notice { border-radius: 12px; }
 
 .toast {
-    background: var(--panel-2);
-    border: 1px solid var(--line-strong);
-    border-radius: 14px;
+    background: rgb(30 30 32 / 0.88);
+    backdrop-filter: blur(20px);
+    -webkit-backdrop-filter: blur(20px);
+    color: #ffffff;
+    border: 0;
+    border-radius: 999px;
     box-shadow: var(--shadow-2);
+    font-weight: 590;
 }
 
-/* ---------------------------------------------------------- update screen */
+/* ------------------------------------------------- Global settings: look -- */
+
+.segmented {
+    display: flex;
+    gap: 2px;
+    padding: 2px;
+    margin: 4px 0 10px;
+    max-width: 380px;
+    background: var(--fill);
+    border-radius: 9px;
+}
+.segmented button {
+    flex: 1;
+    border: 0;
+    border-radius: 7px;
+    padding: 6px 10px;
+    background: transparent;
+    color: var(--text);
+    font-size: 13.5px;
+    font-weight: 500;
+}
+.segmented button:hover:not(:disabled) { filter: none; background: color-mix(in srgb, var(--selected) 40%, transparent); }
+.segmented button.is-active {
+    background: var(--selected);
+    font-weight: 600;
+    box-shadow: 0 3px 8px rgb(0 0 0 / 0.12), 0 3px 1px rgb(0 0 0 / 0.04);
+}
+
+.theme-group-title { font-family: var(--sans); font-size: 12px; font-weight: 600; color: var(--muted); margin: 18px 0 8px; letter-spacing: 0; }
+.theme-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(150px, 1fr)); gap: 14px; }
+.theme-card {
+    display: flex;
+    flex-direction: column;
+    gap: 7px;
+    padding: 0;
+    text-align: left;
+    color: var(--text);
+    background: none;
+    border: 0;
+}
+.theme-card:hover:not(:disabled) { background: none; filter: none; }
+.theme-preview {
+    --pv-bg: var(--bg);
+    --pv-panel: var(--panel);
+    --pv-muted: var(--muted);
+    --pv-accent: var(--pv-accent-l);
+    --pv-on: var(--pv-on-l);
+    position: relative;
+    display: flex;
+    flex-direction: column;
+    gap: 8px;
+    height: 90px;
+    padding: 10px;
+    background: var(--pv-bg);
+    border: 0.5px solid var(--line);
+    border-radius: 12px;
+    overflow: hidden;
+}
+@media (prefers-color-scheme: dark) {
+    :root:not([data-scheme="light"]) .theme-preview { --pv-accent: var(--pv-accent-d); --pv-on: var(--pv-on-d); }
+}
+:root[data-scheme="dark"] .theme-preview { --pv-accent: var(--pv-accent-d); --pv-on: var(--pv-on-d); }
+.theme-preview.tp-light { --pv-bg: #f2f2f7; --pv-panel: #ffffff; --pv-muted: #6e6e73; --pv-accent: var(--pv-accent-l); --pv-on: var(--pv-on-l); }
+.theme-preview.tp-dark { --pv-bg: #000000; --pv-panel: #1c1c1e; --pv-muted: #98989f; --pv-accent: var(--pv-accent-d); --pv-on: var(--pv-on-d); }
+.tp-panel { display: flex; flex-direction: column; gap: 1px; padding: 6px 9px; background: var(--pv-panel); border-radius: 8px; width: 75%; }
+.tp-day { font-size: 9.5px; font-weight: 600; color: var(--pv-muted); }
+.tp-meal { font-size: 13px; font-weight: 700; color: var(--pv-accent); }
+.tp-button { align-self: flex-start; font-size: 10px; font-weight: 650; padding: 3px 11px; border-radius: 999px; background: var(--pv-accent); color: var(--pv-on); }
+.tp-mark { position: absolute; right: 8px; bottom: 4px; font-size: 28px; line-height: 1; }
+.theme-card.is-active .theme-preview { box-shadow: 0 0 0 2.5px var(--accent); border-color: transparent; }
+.theme-label { display: flex; flex-direction: column; gap: 1px; padding: 0 3px; }
+.theme-name { font-weight: 600; font-size: 14px; }
+.theme-note { font-size: 12px; color: var(--muted); }
+.theme-card.is-active .theme-name::after { content: "  ✓"; color: var(--accent); }
+
+/* ---------------------------------------------------------- update screen -- */
 
 /*
- * The whole window while the panel updates, as SimpleTV's: the mark and a
- * big title, a bar with its percentage, the four steps, and the updater's own
- * output scrolling underneath.
+ * The whole window while the panel updates: the mark and a big title, a bar
+ * with its percentage, the four steps, and the updater's own output
+ * scrolling underneath.
  */
 .update-screen {
     position: fixed;
@@ -224,15 +487,15 @@ textarea:focus {
     align-items: center;
     justify-content: center;
     padding: 24px;
-    background: radial-gradient(ellipse at 30% 20%, #1a2340, #07080c 70%);
+    background: var(--bg);
 }
 .update-screen[hidden] { display: none; }
 .us-card { width: min(980px, 100%); }
 .us-head { display: flex; align-items: center; gap: 14px; }
-.us-head .brand-mark { width: 34px; height: 34px; border-radius: 10px; }
-.us-head h2 { margin: 0; font-size: clamp(24px, 4vw, 36px); font-weight: 800; letter-spacing: -0.01em; }
+.us-head .brand-mark { width: 44px; height: 44px; border-radius: 11px; }
+.us-head h2 { margin: 0; font-size: clamp(26px, 4vw, 38px); font-weight: 700; }
 .us-sub { color: var(--muted); font-size: 16px; margin: 8px 0 24px; }
-.us-bar { height: 10px; border-radius: 999px; background: rgb(255 255 255 / 0.1); overflow: hidden; }
+.us-bar { height: 8px; border-radius: 999px; background: var(--fill); overflow: hidden; }
 .us-bar i {
     display: block;
     height: 100%;
@@ -241,7 +504,7 @@ textarea:focus {
     background: var(--accent);
     transition: width 0.6s ease;
 }
-.us-pct { margin-top: 8px; text-align: right; color: var(--muted); font-variant-numeric: tabular-nums; font-weight: 700; }
+.us-pct { margin-top: 8px; text-align: right; color: var(--muted); font-variant-numeric: tabular-nums; font-weight: 600; }
 .us-steps {
     list-style: none;
     padding: 0;
@@ -254,24 +517,23 @@ textarea:focus {
     padding: 10px 12px;
     border-radius: 12px;
     background: var(--panel);
-    border: 1px solid var(--line);
+    box-shadow: var(--shadow-1);
     color: var(--dim);
-    font-weight: 650;
+    font-weight: 600;
     font-size: 14px;
 }
-.us-steps li.now { color: var(--text); border-color: rgb(91 140 255 / 0.6); background: rgb(91 140 255 / 0.12); }
+.us-steps li.now { color: var(--accent); background: var(--tint); box-shadow: 0 0 0 1.5px var(--accent) inset; }
 .us-steps li.done { color: var(--ok); }
 .us-steps li.done::before { content: "✓ "; }
-.us-steps li.failed { color: var(--danger); border-color: rgb(255 107 107 / 0.5); }
+.us-steps li.failed { color: var(--danger); box-shadow: 0 0 0 1.5px var(--danger) inset; }
 .us-log {
     height: min(40vh, 300px);
     overflow: auto;
     margin: 0;
     padding: 14px 16px;
     border-radius: 12px;
-    background: #05060a;
-    border: 1px solid var(--line);
-    color: #aeb7c7;
+    background: var(--code-bg);
+    color: var(--code-text);
     font: 12.5px/1.45 var(--mono);
     white-space: pre-wrap;
     word-break: break-all;
