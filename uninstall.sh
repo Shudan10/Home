@@ -186,7 +186,7 @@ confirm "Proceed?" || { echo "Nothing was removed."; exit 0; }
 # before any of it is removed.
 JELLYFIN_TAG="$(tag_from_env JELLYFIN_VERSION latest)"
 VAULTWARDEN_TAG="$(tag_from_env VAULTWARDEN_VERSION alpine)"
-TUNNEL_TAG="$(tag_from_env TUNNEL_VERSION 2026.10.7)"
+TUNNEL_TAG="$(tag_from_env TUNNEL_VERSION 2026.12.2)"
 NEXTCLOUD_TAG="$(tag_from_env NEXTCLOUD_TAG stable)"
 GUI_PORT_IN_USE="$(env_get GUI_PORT 8420)"
 CF_CONNECTED=0

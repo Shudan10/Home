@@ -489,6 +489,25 @@ if docker inspect quickstart-home-vault-proxy >/dev/null 2>&1; then
   fi
 fi
 
+# The tunnel connector is a pulled image at a pinned tag. When an update moves
+# the pin, a running connector is moved to it -- it is only ever recreated
+# when an account is connected otherwise, so it would stay on the old one.
+# Published names drop for the few seconds it takes to reconnect.
+if [ "$(docker inspect -f '{{.State.Running}}' quickstart-home-tunnel 2>/dev/null)" = true ]; then
+  want="$(${compose} --profile tunnel config --images 2>/dev/null | grep '^cloudflare/cloudflared:' | head -n 1)"
+  have="$(docker inspect -f '{{.Config.Image}}' quickstart-home-tunnel 2>/dev/null)"
+  if [ -n "$want" ] && [ "$want" != "$have" ]; then
+    want_tag=$(echo "$want" | cut -d: -f2)
+    have_tag=$(echo "$have" | cut -d: -f2)
+    step "Updating the tunnel connector to $want_tag"
+    if ${compose} --profile tunnel pull tunnel && ${compose} --profile tunnel up -d --no-deps tunnel; then
+      echo "  The connector is on $want_tag."
+    else
+      echo "  The connector could not be updated, so it keeps running $have_tag."
+    fi
+  fi
+fi
+
 step "Restarting the panel"
 echo "result=ok" >> "$S"
 ${compose} up -d --force-recreate manager || {
@@ -599,7 +618,7 @@ function baseImages() {
         /* the defaults below */
     }
     return [
-        `cloudflare/cloudflared:${envTag(env, 'TUNNEL_VERSION', '2026.10.7')}`,
+        `cloudflare/cloudflared:${envTag(env, 'TUNNEL_VERSION', '2026.12.2')}`,
         // The Mullvad exit node is built on this; keep in step with its Dockerfile.
         'tailscale/tailscale:v1.104',
         // The panel's image is built on node; alpine is the helper image the

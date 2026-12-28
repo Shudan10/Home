@@ -298,7 +298,7 @@ services:
   # Cloudflare. The version is pinned so an update is a decision, and the
   # panel's teardown names the same tag.
   tunnel:
-    image: cloudflare/cloudflared:${TUNNEL_VERSION:-2026.10.7}
+    image: cloudflare/cloudflared:${TUNNEL_VERSION:-2026.12.2}
     container_name: quickstart-home-tunnel
     hostname: tunnel
     profiles: ["tunnel"]
