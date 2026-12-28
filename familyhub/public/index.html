@@ -104,6 +104,20 @@
       <div class="chore-board" id="chore-board"></div>
     </section>
 
+    <!-- --------------------------------------------------- contacts view -->
+    <!-- Every address book at once, or one of them; the same contacts are
+         in the phones' Contacts app. Tapping one opens it. -->
+    <section id="view-contacts" class="view" hidden>
+      <div class="actions">
+        <input id="contact-search" type="search" placeholder="Search contacts" aria-label="Search contacts" autocomplete="off" enterkeyhint="search">
+        <button class="primary" type="button" id="btn-add-contact">Add</button>
+      </div>
+      <div class="book-filter" id="book-filter" role="radiogroup" aria-label="Address book"></div>
+      <div class="panel-card contact-card">
+        <div id="contact-list"></div>
+      </div>
+    </section>
+
     <!-- The Meals tab holds two things, switched here rather than given a
          tab each: five tabs is all a phone's dock takes, and the plan and the
          meals are one job. -->
@@ -202,6 +216,39 @@
             Calendars), or every event shows twice.
           </p>
         </article>
+
+        <!-- The address books on a phone, as a contacts account. One book
+             per account is all the iPhone shows, so the user name picks it.
+             See lib/carddav.js. -->
+        <article class="panel-card" id="contacts-account-card">
+          <div class="panel-head"><h2>Contacts on your iPhone</h2></div>
+          <p class="hint">
+            Puts the family's contacts in the iPhone's own Contacts app, both
+            ways. Birthdays then show in its Birthdays calendar too.
+          </p>
+          <ol class="feed-steps">
+            <li>On the iPhone: Settings &rarr; Apps &rarr; Contacts &rarr; Contacts
+              Accounts &rarr; Add Account &rarr; Other &rarr; <b>Add CardDAV Account</b>.</li>
+            <li>Server: this address, exactly.</li>
+            <li>User name: <b>family</b> for the family's contacts, or someone's
+              name (<b id="contacts-example">Emma</b>) for their own. Password:
+              <span id="contacts-password">the family password</span>.</li>
+            <li id="contacts-ssl">Tap <b>Next</b>. If it says it cannot connect using SSL, tap <b>Continue</b>.</li>
+          </ol>
+          <div class="actions feed-link">
+            <input id="contacts-url" readonly aria-label="Contacts server address">
+            <button type="button" class="ghost" id="btn-contacts-copy">Copy</button>
+          </div>
+          <p class="hint">
+            The iPhone shows one address book for each account, so to have the
+            family's and your own, add the account twice. If someone is renamed
+            here, change the user name on their phone to match.
+          </p>
+          <p class="hint">
+            Contacts already on the phone stay in iCloud. To save new ones here,
+            set Default Account to this one in Settings &rarr; Apps &rarr; Contacts.
+          </p>
+        </article>
       </div>
 
       <article class="panel-card">
@@ -231,6 +278,9 @@
     </button>
     <button class="tab" data-view="tasks">
       <svg class="tab-icon" xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="3.5" y="3.5" width="17" height="17" rx="3"/><path d="m8 12.5 2.8 2.8L16.5 9"/></svg><span>Reminders</span>
+    </button>
+    <button class="tab" data-view="contacts">
+      <svg class="tab-icon" xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="8.5" r="3.5"/><path d="M5 20c.8-3.6 3.6-5.5 7-5.5s6.2 1.9 7 5.5"/></svg><span>Contacts</span>
     </button>
     <button class="tab" data-view="food">
       <svg class="tab-icon" xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M7 3v8a2 2 0 0 0 2 2v8M9 3v6M5 3v6M18 3c-1.7 0-3 2.2-3 5v4h3v9"/></svg><span>Meals</span>
@@ -441,6 +491,74 @@
     <p class="error" id="task-error" hidden></p>
     <div class="sheet-actions">
       <button class="ghost danger" id="tk-delete" type="button" hidden>Delete</button>
+      <span class="spacer"></span>
+      <button class="primary" type="submit">Save</button>
+    </div>
+  </form>
+</dialog>
+
+<!-- ------------------------------------------------------- contact sheet -->
+<dialog id="contact-editor" aria-labelledby="contact-heading">
+  <form class="sheet" id="contact-form" method="dialog">
+    <div class="sheet-head">
+      <h3 id="contact-heading">New contact</h3>
+      <button class="dialog-close" id="contact-close" type="button" aria-label="Close">&times;</button>
+    </div>
+
+    <div class="ct-top">
+      <span class="ct-photo" id="ct-photo" aria-hidden="true"></span>
+      <div class="ct-photo-actions">
+        <label class="ghost mini ct-photo-pick">Add photo
+          <input id="ct-photo-file" type="file" accept="image/*" hidden>
+        </label>
+        <button class="ghost mini" type="button" id="ct-photo-remove" hidden>Remove photo</button>
+      </div>
+    </div>
+    <!-- Call, text and email, for a contact already saved. -->
+    <div class="ct-quick" id="ct-quick" hidden></div>
+
+    <div class="row">
+      <label>First name <input id="ct-first" maxlength="100" autocomplete="off"></label>
+      <label>Last name <input id="ct-last" maxlength="100" autocomplete="off"></label>
+    </div>
+    <label>Company <input id="ct-org" maxlength="200" autocomplete="off"></label>
+
+    <fieldset class="who" id="ct-book">
+      <legend>Address book</legend>
+    </fieldset>
+
+    <fieldset class="ct-group">
+      <legend>Phone</legend>
+      <div id="ct-phones"></div>
+      <button class="ghost mini" type="button" id="ct-add-phone">Add phone</button>
+    </fieldset>
+    <fieldset class="ct-group">
+      <legend>Email</legend>
+      <div id="ct-emails"></div>
+      <button class="ghost mini" type="button" id="ct-add-email">Add email</button>
+    </fieldset>
+    <fieldset class="ct-group">
+      <legend>Address</legend>
+      <div id="ct-addresses"></div>
+      <button class="ghost mini" type="button" id="ct-add-address">Add address</button>
+    </fieldset>
+
+    <!-- Month and day, and the year only if it is known: the way the phone
+         keeps a birthday, and what puts it on the calendar. -->
+    <fieldset class="ct-group">
+      <legend>Birthday</legend>
+      <div class="row ct-bday">
+        <select id="ct-bday-month" aria-label="Birthday month"></select>
+        <select id="ct-bday-day" aria-label="Birthday day"></select>
+        <input id="ct-bday-year" type="number" min="1900" max="2100" inputmode="numeric" placeholder="Year" aria-label="Birthday year (optional)">
+      </div>
+    </fieldset>
+
+    <label>Notes <textarea id="ct-notes" rows="3"></textarea></label>
+
+    <p class="error" id="contact-error" hidden></p>
+    <div class="sheet-actions">
+      <button class="ghost danger" id="ct-delete" type="button" hidden>Delete</button>
       <span class="spacer"></span>
       <button class="primary" type="submit">Save</button>
     </div>

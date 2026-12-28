@@ -34,6 +34,10 @@ const state = {
     taskDay: null, // the day the chore chart is showing, as YYYY-MM-DD
     picking: null, // { date, slot } while the picker is open
     editing: null, // the meal being edited, or null for a new one
+    contacts: null, // the address books' contacts, once the tab has been opened
+    books: null,
+    contactLabels: null,
+    bookFilter: 'all', // which address book the Contacts tab shows
 };
 
 // ------------------------------------------------------------------ api ----
@@ -229,6 +233,7 @@ const VIEWS = {
     today: { tab: 'today', title: 'Overview' },
     cal: { tab: 'cal', title: 'Calendar', stepped: true },
     tasks: { tab: 'tasks', title: 'Reminders', stepped: true },
+    contacts: { tab: 'contacts', title: 'Contacts' },
     plan: { tab: 'food', title: 'Meals', stepped: true },
     meals: { tab: 'food', title: 'Meals' },
     settings: { tab: 'settings', title: 'Settings' },
@@ -277,6 +282,7 @@ function setView(requested) {
 
     if (view === 'today') loadToday();
     if (view === 'settings') renderSettings();
+    if (view === 'contacts') loadContacts().catch((e) => toast(e.message));
     if (view === 'cal') loadCalendar().catch((e) => toast(e.message));
     if (view === 'tasks') {
         showTaskDay();
@@ -312,6 +318,9 @@ function refreshView() {
     if (state.view === 'today') quietly(loadToday());
     if (state.view === 'cal') quietly(loadCalendar());
     if (state.view === 'tasks') quietly(loadChores());
+    // Not while somebody is searching, which a redraw would not disturb, but
+    // the list moving under a search is no help.
+    if (state.view === 'contacts' && !$('contact-search').value) quietly(loadContacts());
     if (state.view === 'plan') quietly(loadWeek());
 }
 
@@ -1677,6 +1686,400 @@ async function onWeekOverviewClick(e) {
 }
 
 
+// --------------------------------------------------------------- contacts --
+
+/*
+ * The address books: the family's and one for each person, all shown here,
+ * or one at a time. The same contacts are in the phones' Contacts app (see
+ * lib/carddav.js), and their birthdays are on the calendar.
+ */
+
+const FAMILY_GREY = '#8E8E93';
+const MONTHS = Array.from({ length: 12 }, (_, i) => new Date(2000, i, 1).toLocaleDateString(undefined, { month: 'long' }));
+
+let editingContact = null;
+// The photo as the editor will save it: undefined leaves it as it is, null
+// takes it off, and a data: URL is a new one.
+let contactPhoto;
+
+const bookByKey = (key) => state.books?.find((b) => b.key === key) ?? null;
+const bookColour = (key) => bookByKey(key)?.colour ?? FAMILY_GREY;
+const photoUrl = (c) => `/api/contacts/${c.id}/photo?v=${c.photo.hash}`;
+
+function initials(c) {
+    const two = `${(c.first || '').trim()[0] ?? ''}${(c.last || '').trim()[0] ?? ''}`;
+    return (two || (c.name || '?').trim()[0] || '?').toUpperCase();
+}
+
+function contactAvatar(c, className = 'avatar') {
+    const a = el('span', className, initials(c));
+    if (c.photo) {
+        a.classList.add('photo');
+        a.style.backgroundImage = `url("${photoUrl(c)}")`;
+    } else {
+        a.style.background = bookColour(c.book);
+        a.style.color = inkOn(bookColour(c.book));
+    }
+    a.setAttribute('aria-hidden', 'true');
+    return a;
+}
+
+async function loadContacts() {
+    const data = await api('/api/contacts');
+    state.contacts = data.contacts;
+    state.books = data.books;
+    state.contactLabels = data.labels;
+    if (state.bookFilter !== 'all' && !bookByKey(state.bookFilter)) state.bookFilter = 'all';
+    renderContacts();
+}
+
+function renderBookFilter() {
+    const chips = [{ key: 'all', name: 'All', colour: 'var(--accent)' }, ...state.books].map((b) => {
+        const chip = el('button', `who-chip${b.member ? '' : ' no-avatar'}${state.bookFilter === b.key ? ' is-active' : ''}`);
+        chip.type = 'button';
+        chip.dataset.book = b.key;
+        chip.setAttribute('role', 'radio');
+        chip.setAttribute('aria-checked', String(state.bookFilter === b.key));
+        chip.style.setProperty('--who', b.colour);
+        const member = b.member ? memberById(b.member) : null;
+        if (member) chip.append(avatar(member, 'avatar small'));
+        chip.append(el('span', null, b.name));
+        return chip;
+    });
+    $('book-filter').replaceChildren(...chips);
+    // One book is no choice to make.
+    $('book-filter').hidden = state.books.length < 2;
+}
+
+function contactMatches(c, q) {
+    if (!q) return true;
+    const digits = q.replace(/\D/g, '');
+    const hay = [c.name, c.org, ...c.emails.map((e) => e.value)].join(' ').toLowerCase();
+    return hay.includes(q) || (digits.length >= 3 && c.phones.some((p) => p.value.replace(/\D/g, '').includes(digits)));
+}
+
+function renderContacts() {
+    if (!state.contacts) return;
+    renderBookFilter();
+    const q = $('contact-search').value.trim().toLowerCase();
+    const list = state.contacts.filter((c) => (state.bookFilter === 'all' || c.book === state.bookFilter) && contactMatches(c, q));
+    const host = $('contact-list');
+    if (!list.length) {
+        const none = !state.contacts.length;
+        return host.replaceChildren(
+            el('div', 'empty', none ? 'No contacts yet. Add one here, or on an iPhone once the contacts account is set up in Settings.' : 'Nobody matches.'),
+        );
+    }
+    const out = [];
+    let letter = null;
+    for (const c of list) {
+        const first = (c.name.trim()[0] ?? '#').toUpperCase();
+        const l = /\p{L}/u.test(first) ? first : '#';
+        if (l !== letter) {
+            letter = l;
+            out.push(el('div', 'contact-letter', l));
+        }
+        const row = el('button', 'member-row contact-row');
+        row.type = 'button';
+        row.dataset.contact = c.id;
+        const main = el('span', 'contact-main');
+        main.append(el('span', 'member-name', c.name));
+        const sub = c.org && c.org !== c.name ? c.org : c.phones[0]?.value ?? c.emails[0]?.value ?? '';
+        if (sub && sub !== c.name) main.append(el('span', 'contact-sub', sub));
+        row.append(contactAvatar(c), main);
+        // Which book, when they are all showing and there is more than one.
+        if (state.bookFilter === 'all' && state.books.length > 1) {
+            const book = el('span', 'contact-book', bookByKey(c.book)?.name ?? 'Family');
+            book.style.setProperty('--who', bookColour(c.book));
+            row.append(book);
+        }
+        row.append(el('span', 'slot-chevron', '›'));
+        out.push(row);
+    }
+    host.replaceChildren(...out);
+}
+
+/* A label picker: the usual ones, and whatever a phone named it. */
+function labelSelect(choices, value) {
+    const select = el('select');
+    select.setAttribute('aria-label', 'Label');
+    for (const c of [...new Set([...choices, value].filter(Boolean))]) {
+        const o = el('option', null, c);
+        o.value = c;
+        select.append(o);
+    }
+    select.value = value || choices[0];
+    return select;
+}
+
+function removeButton() {
+    const b = el('button', 'ct-remove', '×');
+    b.type = 'button';
+    b.setAttribute('aria-label', 'Remove');
+    b.addEventListener('click', () => (b.closest('.ct-address') ?? b.closest('.ct-line')).remove());
+    return b;
+}
+
+function addLine(host, choices, item = {}, type = 'text') {
+    const line = el('div', 'ct-line');
+    const input = el('input');
+    input.type = type;
+    input.value = item.value ?? '';
+    input.autocomplete = 'off';
+    if (type === 'tel') input.inputMode = 'tel';
+    line.append(labelSelect(choices, item.label), input, removeButton());
+    $(host).append(line);
+    return input;
+}
+
+function addAddress(a = {}) {
+    const box = el('div', 'ct-address');
+    const head = el('div', 'ct-line');
+    head.append(labelSelect(state.contactLabels.addresses, a.label), el('span', 'spacer'), removeButton());
+    const field = (name, placeholder, value, tag = 'input') => {
+        const f = el(tag);
+        f.dataset.field = name;
+        f.placeholder = placeholder;
+        f.setAttribute('aria-label', placeholder);
+        f.value = value ?? '';
+        if (tag === 'textarea') f.rows = 2;
+        return f;
+    };
+    const row1 = el('div', 'row');
+    row1.append(field('city', 'City', a.city), field('region', 'State', a.region));
+    const row2 = el('div', 'row');
+    row2.append(field('postcode', 'ZIP', a.postcode), field('country', 'Country', a.country));
+    box.append(head, field('street', 'Street', a.street, 'textarea'), row1, row2);
+    $('ct-addresses').append(box);
+    return box;
+}
+
+function showContactPhoto(c) {
+    const p = $('ct-photo');
+    const src = contactPhoto === undefined ? (c?.photo ? photoUrl(c) : null) : contactPhoto;
+    p.style.backgroundImage = src ? `url("${src}")` : '';
+    p.textContent = src ? '' : c ? initials(c) : '';
+    $('ct-photo-remove').hidden = !src;
+    $('ct-photo-file').parentElement.firstChild.textContent = src ? 'Change photo' : 'Add photo';
+}
+
+function fillBirthday(b) {
+    const month = $('ct-bday-month');
+    const day = $('ct-bday-day');
+    if (!month.options.length) {
+        month.append(Object.assign(el('option', null, 'Month'), { value: '' }), ...MONTHS.map((m, i) => Object.assign(el('option', null, m), { value: pad(i + 1) })));
+        day.append(Object.assign(el('option', null, 'Day'), { value: '' }), ...Array.from({ length: 31 }, (_, i) => Object.assign(el('option', null, String(i + 1)), { value: pad(i + 1) })));
+    }
+    const m = /^(?:(\d{4})-|--)(\d{2})-(\d{2})$/.exec(b ?? '');
+    month.value = m?.[2] ?? '';
+    day.value = m?.[3] ?? '';
+    $('ct-bday-year').value = m?.[1] ?? '';
+}
+
+function readBirthday() {
+    const month = $('ct-bday-month').value;
+    const day = $('ct-bday-day').value;
+    const year = $('ct-bday-year').value.trim();
+    if (!month && !day) return null;
+    if (!month || !day) throw new Error('Pick the month and the day of the birthday.');
+    if (year && !/^\d{4}$/.test(year)) throw new Error('The birthday year is four numbers, or nothing.');
+    return year ? `${year}-${month}-${day}` : `--${month}-${day}`;
+}
+
+function quickActions(c) {
+    const host = $('ct-quick');
+    const links = [];
+    const phone = c?.phones[0]?.value.replace(/[^\d+*#]/g, '');
+    if (phone) links.push(['Call', `tel:${phone}`], ['Text', `sms:${phone}`]);
+    const email = c?.emails[0]?.value;
+    if (email) links.push(['Email', `mailto:${email}`]);
+    host.replaceChildren(
+        ...links.map(([text, href]) => {
+            const a = el('a', null, text);
+            a.href = href;
+            return a;
+        }),
+    );
+    host.hidden = !links.length;
+}
+
+async function openContactEditor(id, { book } = {}) {
+    let contact = null;
+    try {
+        if (!state.books) await loadContacts();
+        if (id) ({ contact } = await api(`/api/contacts/${id}`));
+    } catch (e) {
+        return toast(e.message);
+    }
+    editingContact = contact;
+    contactPhoto = undefined;
+    $('contact-heading').textContent = contact ? contact.name : 'New contact';
+    $('contact-error').hidden = true;
+    $('ct-first').value = contact?.first ?? '';
+    $('ct-last').value = contact?.last ?? '';
+    $('ct-org').value = contact?.org ?? '';
+    $('ct-notes').value = contact?.notes ?? '';
+    $('ct-photo-file').value = '';
+    showContactPhoto(contact);
+    quickActions(contact);
+    fillBirthday(contact?.birthday);
+
+    const who = $('ct-book');
+    who.querySelectorAll('label').forEach((n) => n.remove());
+    const current = contact?.book ?? (book && bookByKey(book) ? book : 'family');
+    for (const b of state.books) {
+        const label = el('label', 'who-chip');
+        label.style.setProperty('--who', b.colour);
+        const input = el('input');
+        input.type = 'radio';
+        input.name = 'ct-book';
+        input.value = b.key;
+        input.checked = b.key === current;
+        const member = b.member ? memberById(b.member) : null;
+        label.append(input, member ? avatar(member, 'avatar small') : anyoneAvatar('avatar small'), el('span', null, b.name));
+        who.append(label);
+    }
+
+    $('ct-phones').replaceChildren();
+    $('ct-emails').replaceChildren();
+    $('ct-addresses').replaceChildren();
+    (contact?.phones ?? []).forEach((p) => addLine('ct-phones', state.contactLabels.phones, p, 'tel'));
+    (contact?.emails ?? []).forEach((e) => addLine('ct-emails', state.contactLabels.emails, e, 'email'));
+    (contact?.addresses ?? []).forEach((a) => addAddress(a));
+    if (!contact) addLine('ct-phones', state.contactLabels.phones, {}, 'tel');
+
+    $('ct-delete').hidden = !contact;
+    $('contact-editor').showModal();
+    if (!contact) $('ct-first').focus();
+}
+
+const lines = (host) =>
+    [...$(host).querySelectorAll(':scope > .ct-line')].map((l) => ({ label: l.querySelector('select').value, value: l.querySelector('input').value }));
+
+async function afterContactChange() {
+    await loadContacts().catch(() => {});
+    // Birthdays are on the calendar and the Overview.
+    if (state.view === 'cal') loadCalendar().catch(() => {});
+    if (state.view === 'today') loadToday();
+}
+
+async function saveContact(e) {
+    e.preventDefault();
+    const err = $('contact-error');
+    err.hidden = true;
+    let birthday;
+    try {
+        birthday = readBirthday();
+    } catch (ex) {
+        err.textContent = ex.message;
+        err.hidden = false;
+        return;
+    }
+    const body = {
+        first: $('ct-first').value,
+        last: $('ct-last').value,
+        org: $('ct-org').value,
+        book: $('ct-book').querySelector('input:checked')?.value ?? 'family',
+        phones: lines('ct-phones'),
+        emails: lines('ct-emails'),
+        addresses: [...$('ct-addresses').querySelectorAll('.ct-address')].map((box) => {
+            const a = { label: box.querySelector('select').value };
+            for (const f of box.querySelectorAll('[data-field]')) a[f.dataset.field] = f.value;
+            return a;
+        }),
+        birthday,
+        notes: $('ct-notes').value,
+    };
+    if (contactPhoto !== undefined) body.photo = contactPhoto;
+    try {
+        if (editingContact) await api(`/api/contacts/${editingContact.id}`, { method: 'PUT', body });
+        else await api('/api/contacts', { method: 'POST', body });
+        $('contact-editor').close();
+        toast(editingContact ? 'Saved' : 'Added');
+        await afterContactChange();
+    } catch (ex) {
+        err.textContent = ex.message;
+        err.hidden = false;
+    }
+}
+
+async function deleteContact() {
+    const c = editingContact;
+    if (!c) return;
+    const sure = await askConfirm({
+        title: `Delete ${c.name}?`,
+        body: 'They come out of the address book here and on every phone that has it.',
+        confirmLabel: 'Delete',
+        danger: true,
+    });
+    if (!sure) return;
+    try {
+        await api(`/api/contacts/${c.id}`, { method: 'DELETE' });
+        $('contact-editor').close();
+        toast('Deleted');
+        await afterContactChange();
+    } catch (ex) {
+        toast(ex.message);
+    }
+}
+
+/*
+ * A photo picked on the device, made small before it is sent: a phone's
+ * camera photo is several megabytes, and a contact needs a face the size of
+ * a coin. Square, from the middle, the way the phone shows it.
+ */
+async function pickContactPhoto(file) {
+    if (!file) return;
+    try {
+        const url = URL.createObjectURL(file);
+        const img = await new Promise((resolve, reject) => {
+            const i = new Image();
+            i.onload = () => resolve(i);
+            i.onerror = () => reject(new Error('That picture could not be opened.'));
+            i.src = url;
+        });
+        URL.revokeObjectURL(url);
+        const side = Math.min(img.naturalWidth, img.naturalHeight);
+        const size = Math.min(512, side);
+        const canvas = document.createElement('canvas');
+        canvas.width = canvas.height = size;
+        canvas
+            .getContext('2d')
+            .drawImage(img, (img.naturalWidth - side) / 2, (img.naturalHeight - side) / 2, side, side, 0, 0, size, size);
+        contactPhoto = canvas.toDataURL('image/jpeg', 0.85);
+        showContactPhoto(editingContact);
+    } catch (ex) {
+        toast(ex.message);
+    }
+}
+
+$('btn-add-contact').addEventListener('click', () =>
+    openContactEditor(null, { book: state.bookFilter === 'all' ? 'family' : state.bookFilter }),
+);
+$('contact-search').addEventListener('input', renderContacts);
+$('book-filter').addEventListener('click', (e) => {
+    const chip = e.target.closest('[data-book]');
+    if (!chip) return;
+    state.bookFilter = chip.dataset.book;
+    renderContacts();
+});
+$('contact-list').addEventListener('click', (e) => {
+    const row = e.target.closest('[data-contact]');
+    if (row) openContactEditor(row.dataset.contact);
+});
+$('contact-form').addEventListener('submit', saveContact);
+$('contact-close').addEventListener('click', () => $('contact-editor').close());
+$('ct-delete').addEventListener('click', deleteContact);
+$('ct-add-phone').addEventListener('click', () => addLine('ct-phones', state.contactLabels.phones, {}, 'tel').focus());
+$('ct-add-email').addEventListener('click', () => addLine('ct-emails', state.contactLabels.emails, {}, 'email').focus());
+$('ct-add-address').addEventListener('click', () => addAddress().querySelector('textarea').focus());
+$('ct-photo-file').addEventListener('change', (e) => pickContactPhoto(e.target.files[0]));
+$('ct-photo-remove').addEventListener('click', () => {
+    contactPhoto = null;
+    $('ct-photo-file').value = '';
+    showContactPhoto(editingContact);
+});
+
 // --------------------------------------------------------------- settings --
 
 function renderSettings() {
@@ -1889,6 +2292,10 @@ function renderAccountSettings() {
     $('account-url').value = `${origin}/dav/`;
     $('account-ssl').hidden = url.protocol === 'https:';
     $('account-password').textContent = state.passwordRequired === false ? 'anything (Family Hub has no password yet)' : 'the family password';
+    $('contacts-url').value = `${origin}/dav/`;
+    $('contacts-ssl').hidden = url.protocol === 'https:';
+    $('contacts-password').textContent = $('account-password').textContent;
+    $('contacts-example').textContent = state.members[0]?.name ?? 'Emma';
     const local = localOnly(url.hostname);
     $('account-local').hidden = !local;
     if (local) {
@@ -2066,12 +2473,17 @@ $('tk-delete').addEventListener('click', deleteTask);
 
 // --- settings: the iPhone link ---
 $('btn-account-copy').addEventListener('click', () => copyField($('account-url')));
+$('btn-contacts-copy').addEventListener('click', () => copyField($('contacts-url')));
 
 // --- settings: family and weather ---
 $('btn-add-member').addEventListener('click', () => openMemberEditor(null));
 
 // --- events ---
-const fromRow = (row) => openEventEditor(row.dataset.event, { occurrence: row.dataset.occurrence });
+// A birthday on the calendar is a contact's: tapping it opens them.
+const fromRow = (row) =>
+    row.dataset.event.startsWith('bday-')
+        ? openContactEditor(row.dataset.event.slice(5))
+        : openEventEditor(row.dataset.event, { occurrence: row.dataset.occurrence });
 // Like the picker, the day sheet makes way rather than stacking a sheet on a
 // sheet, which a phone has no room for.
 $('day-events').addEventListener('click', (e) => {

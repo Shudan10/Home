@@ -1,6 +1,7 @@
 import crypto from 'node:crypto';
 
 import { ALL_DAY_ALERTS, dayNumber, loadEvents, normaliseEvent, saveEvents, startsOn, TIMED_ALERTS } from './events.js';
+import { bookForUser } from './contacts.js';
 import { loadMembers } from './family.js';
 import { loadSettings, saveSettings } from './settings.js';
 import {
@@ -48,13 +49,14 @@ import { loadTasks, markDone, migrateTasks, nextDue, normaliseTask, saveTasks, w
  * which for a family's calendar is plenty -- and not scheduling or sharing.
  */
 
-const NS = {
+export const NS = {
     DAV: 'DAV:',
     CAL: 'urn:ietf:params:xml:ns:caldav',
     CS: 'http://calendarserver.org/ns/',
     ICAL: 'http://apple.com/ns/ical/',
+    CARD: 'urn:ietf:params:xml:ns:carddav',
 };
-const PREFIX = { [NS.DAV]: 'd', [NS.CAL]: 'c', [NS.CS]: 'cs', [NS.ICAL]: 'ic' };
+const PREFIX = { [NS.DAV]: 'd', [NS.CAL]: 'c', [NS.CS]: 'cs', [NS.ICAL]: 'ic', [NS.CARD]: 'card' };
 
 const ROOT = '/dav/';
 const PRINCIPAL = '/dav/principal/';
@@ -64,8 +66,10 @@ const LIST_PREFIX = 'reminders-';
 const EVERYONE = 'everyone';
 
 const MAX_BODY = 256 * 1024;
+/* Where a user name's address book is: see lib/carddav.js. */
+const CONTACTS_HOME = (user, members) => `/dav/addressbooks/${bookForUser(user, members)}/`;
 /* A file name a phone may give an event or reminder. Apple's are UUIDs. */
-const ITEM_NAME = /^[A-Za-z0-9._~@+=-]{1,200}$/;
+export const ITEM_NAME = /^[A-Za-z0-9._~@+=-]{1,200}$/;
 
 // ------------------------------------------------------------------- XML --
 
@@ -77,7 +81,7 @@ const decodeEntities = (s) =>
         return Number.isFinite(code) && code <= 0x10ffff ? String.fromCodePoint(code) : m;
     });
 
-const esc = (s) =>
+export const esc = (s) =>
     String(s).replace(/[<>&"]/g, (c) => ({ '<': '&lt;', '>': '&gt;', '&': '&amp;', '"': '&quot;' })[c]);
 
 /**
@@ -121,30 +125,30 @@ export function parseXml(text) {
     return root.children[0] ?? null;
 }
 
-const kids = (el, ns, name) => (el?.children ?? []).filter((c) => (!ns || c.ns === ns) && (!name || c.name === name));
-const kid = (el, ns, name) => kids(el, ns, name)[0];
+export const kids = (el, ns, name) => (el?.children ?? []).filter((c) => (!ns || c.ns === ns) && (!name || c.name === name));
+export const kid = (el, ns, name) => kids(el, ns, name)[0];
 
 /** The properties a PROPFIND or REPORT asks for, or null for "all of them". */
-function wanted(body) {
+export function wanted(body) {
     const p = kid(body, NS.DAV, 'prop');
     if (!p) return null;
     return p.children.map((c) => ({ ns: c.ns, name: c.name }));
 }
 
 /** An XML element for a property, with its namespace's prefix. */
-function element(ns, name, inner) {
+export function element(ns, name, inner) {
     const pfx = PREFIX[ns];
     const open = pfx ? `${pfx}:${name}` : `x:${name} xmlns:x="${esc(ns)}"`;
     const close = pfx ? `${pfx}:${name}` : `x:${name}`;
     return inner === '' || inner === undefined ? `<${open}/>` : `<${open}>${inner}</${close}>`;
 }
 
-const href = (path) => `<d:href>${esc(path)}</d:href>`;
+export const href = (path) => `<d:href>${esc(path)}</d:href>`;
 
-function multistatus(responses) {
+export function multistatus(responses) {
     return (
         '<?xml version="1.0" encoding="utf-8"?>\n' +
-        `<d:multistatus xmlns:d="${NS.DAV}" xmlns:c="${NS.CAL}" xmlns:cs="${NS.CS}" xmlns:ic="${NS.ICAL}">` +
+        `<d:multistatus xmlns:d="${NS.DAV}" xmlns:c="${NS.CAL}" xmlns:cs="${NS.CS}" xmlns:ic="${NS.ICAL}" xmlns:card="${NS.CARD}">` +
         responses.join('') +
         '</d:multistatus>'
     );
@@ -152,8 +156,8 @@ function multistatus(responses) {
 
 // ------------------------------------------------------------- resources --
 
-const hash = (s) => crypto.createHash('sha1').update(s).digest('hex');
-const quoted = (s) => `"${s}"`;
+export const hash = (s) => crypto.createHash('sha1').update(s).digest('hex');
+export const quoted = (s) => `"${s}"`;
 const itemName = (thing) => thing.href ?? `${thing.id}.ics`;
 
 /** Who a reminders list is for: a member, or the family as a whole. */
@@ -293,6 +297,7 @@ function propValue(res, ns, name, opts = {}) {
     if (ns === NS.CAL) {
         switch (name) {
             case 'calendar-home-set':
+                // (CalDAV's; CardDAV's address book is below, under NS.CARD.)
                 return res.kind === 'principal' || res.kind === 'root' ? href(HOME) : undefined;
             case 'supported-calendar-component-set':
                 return isColl ? `<c:comp name="${res.component}"/>` : undefined;
@@ -307,6 +312,11 @@ function propValue(res, ns, name, opts = {}) {
             default:
                 return undefined;
         }
+    }
+    // The principal is the family's whoever signs in, but which address book
+    // it has depends on the user name: see lib/carddav.js.
+    if (ns === NS.CARD && name === 'addressbook-home-set') {
+        return res.kind === 'principal' || res.kind === 'root' ? href(CONTACTS_HOME(opts.user, opts.members)) : undefined;
     }
     if (ns === NS.CS && name === 'getctag') return isColl ? esc(res.ctag) : undefined;
     // With its opacity on the end, the way Apple writes them: #RRGGBBAA.
@@ -590,23 +600,23 @@ function tickDue(task, on) {
 
 // ----------------------------------------------------------------- the API --
 
-async function readText(req) {
+export async function readText(req, max = MAX_BODY) {
     const chunks = [];
     let size = 0;
     for await (const chunk of req) {
         size += chunk.length;
-        if (size > MAX_BODY) throw Object.assign(new Error('too large'), { status: 413 });
+        if (size > max) throw Object.assign(new Error('too large'), { status: 413 });
         chunks.push(chunk);
     }
     return Buffer.concat(chunks).toString('utf8');
 }
 
 const DAV_HEADERS = {
-    DAV: '1, 3, calendar-access',
+    DAV: '1, 3, calendar-access, addressbook',
     Allow: 'OPTIONS, GET, HEAD, PUT, DELETE, MOVE, PROPFIND, PROPPATCH, REPORT',
 };
 
-function send(res, status, body = '', headers = {}) {
+export function send(res, status, body = '', headers = {}) {
     res.writeHead(status, {
         'Cache-Control': 'no-store',
         ...DAV_HEADERS,
@@ -617,13 +627,13 @@ function send(res, status, body = '', headers = {}) {
 }
 
 /* `condition` is the precondition's name with its prefix: "c:" for CalDAV's, "d:" for WebDAV's. */
-const errorBody = (condition, message) =>
+export const errorBody = (condition, message) =>
     '<?xml version="1.0" encoding="utf-8"?>\n' +
-    `<d:error xmlns:d="${NS.DAV}" xmlns:c="${NS.CAL}"><${condition}/>` +
+    `<d:error xmlns:d="${NS.DAV}" xmlns:c="${NS.CAL}" xmlns:card="${NS.CARD}"><${condition}/>` +
     `<d:responsedescription>${esc(message)}</d:responsedescription></d:error>`;
 
 /** The ETag preconditions on a write: If-Match and If-None-Match. False when they fail. */
-function preconditions(req, current) {
+export function preconditions(req, current) {
     const ifMatch = req.headers['if-match'];
     const ifNoneMatch = req.headers['if-none-match'];
     if (ifNoneMatch && ifNoneMatch.trim() === '*' && current) return false;
@@ -637,10 +647,11 @@ function propfind(req, res, url, snap, body) {
     if (!target || target.kind === 'missing') return send(res, 404);
     const depth = String(req.headers.depth ?? 'infinity').trim();
     const ask = wanted(body);
+    const opts = { user: davUser(req), members: snap.members };
     // Asked of '/', the answer is about the account's root, at '/'.
     const self = url.pathname === '/' ? { ...target, path: '/' } : target;
-    const out = [response(self, ask)];
-    if (depth !== '0') for (const child of children(target, snap)) out.push(response(child, ask));
+    const out = [response(self, ask, opts)];
+    if (depth !== '0') for (const child of children(target, snap)) out.push(response(child, ask, opts));
     send(res, 207, multistatus(out));
 }
 
@@ -872,12 +883,22 @@ function move(req, res, url, snap) {
     send(res, 201);
 }
 
+/** The user name a phone signed in with: not checked, but it picks an address book. */
+export function davUser(req) {
+    const header = String(req.headers.authorization ?? '');
+    if (!/^basic /i.test(header)) return '';
+    const decoded = Buffer.from(header.slice(6).trim(), 'base64').toString('utf8');
+    return decoded.slice(0, Math.max(0, decoded.indexOf(':')));
+}
+
 /**
  * Answers one request under /dav, or a phone's probe of '/'. `authorised` is
  * the server's check of the family password; see server.js.
  */
 export async function handleDav(req, res, url, { authorised, log }) {
-    if (url.pathname.startsWith('/.well-known/caldav')) return send(res, 301, '', { Location: ROOT });
+    if (url.pathname.startsWith('/.well-known/caldav') || url.pathname.startsWith('/.well-known/carddav')) {
+        return send(res, 301, '', { Location: ROOT });
+    }
     if (req.method === 'OPTIONS') return send(res, 200);
 
     const auth = await authorised();

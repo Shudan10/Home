@@ -47,6 +47,23 @@ import {
     unassignMember as unassignFromTasks,
 } from './lib/tasks.js';
 import { handleDav } from './lib/caldav.js';
+import { handleCardDav } from './lib/carddav.js';
+import {
+    ADDRESS_LABELS,
+    birthdays,
+    books,
+    displayName,
+    EMAIL_LABELS,
+    loadContacts,
+    MAX_PHOTO,
+    normaliseContact,
+    PHONE_LABELS,
+    readPhoto,
+    removePhoto,
+    saveContacts,
+    unassignMember as unassignFromContacts,
+    writePhoto,
+} from './lib/contacts.js';
 import { forecast, forgetForecast, searchPlaces } from './lib/weather.js';
 
 const PORT = Number(process.env.PORT || 8080);
@@ -425,7 +442,17 @@ function eventRange(url) {
 
 route('GET', /^\/api\/events$/, async (req, res, match, url) => {
     const { from, to } = eventRange(url);
-    sendJson(res, 200, { from, to, occurrences: occurrences(loadEvents(), from, to), repeats: REPEATS });
+    // Birthdays from the address books are on the calendar too, but only in
+    // the hub: a phone with the contacts account shows them in its own
+    // Birthdays calendar, so the calendar account does not send them twice.
+    const all = [...occurrences(loadEvents(), from, to), ...birthdays(loadContacts(), loadMembers(), from, to)].sort(
+        (a, b) =>
+            a.date.localeCompare(b.date) ||
+            Number(b.allDay) - Number(a.allDay) ||
+            String(a.start ?? '').localeCompare(String(b.start ?? '')) ||
+            a.title.localeCompare(b.title),
+    );
+    sendJson(res, 200, { from, to, occurrences: all, repeats: REPEATS });
 });
 
 route('GET', /^\/api\/events\/([A-Za-z0-9_]+)$/, async (req, res, match) => {
@@ -627,6 +654,96 @@ route('PUT', /^\/api\/settings$/, async (req, res) => {
     sendJson(res, 200, { settings });
 });
 
+// --------------------------------------------------------------- contacts --
+
+unassigners.push(unassignFromContacts);
+
+/** A contact as the hub's pages see it: without the phone's bookkeeping. */
+const contactOut = (c) => {
+    const { extra, href, raw, ...rest } = c;
+    return { ...rest, name: displayName(c) };
+};
+
+/*
+ * A photo from the editor, as a data: URL, or null to take it off. The page
+ * shrinks it first, so it is small by the time it gets here.
+ */
+function photoFromBody(value) {
+    if (value === null) return null;
+    const m = /^data:image\/(jpeg|png);base64,([A-Za-z0-9+/=\s]+)$/.exec(String(value));
+    if (!m) throw new HttpError(400, 'A photo has to be a JPEG or PNG.');
+    return Buffer.from(m[2], 'base64');
+}
+
+route('GET', /^\/api\/contacts$/, async (req, res) => {
+    const contacts = loadContacts()
+        .filter((c) => c.kind !== 'group')
+        .map(contactOut)
+        .sort((a, b) => a.name.localeCompare(b.name, undefined, { sensitivity: 'base' }));
+    sendJson(res, 200, {
+        contacts,
+        books: books(loadMembers()),
+        labels: { phones: PHONE_LABELS, emails: EMAIL_LABELS, addresses: ADDRESS_LABELS },
+    });
+});
+
+route('GET', /^\/api\/contacts\/([A-Za-z0-9_]+)$/, async (req, res, match) => {
+    const contact = loadContacts().find((c) => c.id === match[1] && c.kind !== 'group');
+    if (!contact) throw new HttpError(404, 'That contact is not in the address book any more.');
+    sendJson(res, 200, { contact: contactOut(contact) });
+});
+
+route('GET', /^\/api\/contacts\/([A-Za-z0-9_]+)\/photo$/, async (req, res, match) => {
+    const contact = loadContacts().find((c) => c.id === match[1]);
+    const photo = contact && readPhoto(contact);
+    if (!photo) throw new HttpError(404, 'No photo.');
+    res.writeHead(200, {
+        'Content-Type': contact.photo.type === 'png' ? 'image/png' : 'image/jpeg',
+        // The page asks for it with the photo's hash on the end, so a new one is a new address.
+        'Cache-Control': 'private, max-age=31536000, immutable',
+        'X-Content-Type-Options': 'nosniff',
+    });
+    res.end(photo);
+});
+
+/* Saved with its photo, which is only changed when the editor says so. */
+async function saveContact(req, existing) {
+    const body = await readBody(req, MAX_PHOTO * 1.4 + 64 * 1024);
+    const contacts = loadContacts();
+    const keys = books(loadMembers()).map((b) => b.key);
+    const { contact, errors } = normaliseContact(body, keys, existing, contacts.length);
+    if (errors.length) throw new HttpError(400, errors[0]);
+    if ('photo' in body) {
+        try {
+            contact.photo = writePhoto(contact.id, photoFromBody(body.photo));
+        } catch (err) {
+            if (err instanceof HttpError) throw err;
+            throw new HttpError(400, err.message);
+        }
+    }
+    saveContacts(existing ? contacts.map((c) => (c.id === existing.id ? contact : c)) : [...contacts, contact]);
+    return contact;
+}
+
+route('POST', /^\/api\/contacts$/, async (req, res) => {
+    sendJson(res, 201, { contact: contactOut(await saveContact(req, null)) });
+});
+
+route('PUT', /^\/api\/contacts\/([A-Za-z0-9_]+)$/, async (req, res, match) => {
+    const existing = loadContacts().find((c) => c.id === match[1] && c.kind !== 'group');
+    if (!existing) throw new HttpError(404, 'That contact is not in the address book any more.');
+    sendJson(res, 200, { contact: contactOut(await saveContact(req, existing)) });
+});
+
+route('DELETE', /^\/api\/contacts\/([A-Za-z0-9_]+)$/, async (req, res, match) => {
+    const contacts = loadContacts();
+    const next = contacts.filter((c) => c.id !== match[1]);
+    if (next.length === contacts.length) throw new HttpError(404, 'That contact is not in the address book any more.');
+    saveContacts(next);
+    removePhoto(match[1]);
+    sendJson(res, 200, { ok: true });
+});
+
 // ---------------------------------------------------------------- weather --
 
 route('GET', /^\/api\/weather\/places$/, async (req, res, match, url) => {
@@ -752,6 +869,7 @@ const isDav = (method, pathname) =>
     pathname === '/dav' ||
     pathname.startsWith('/dav/') ||
     pathname.startsWith('/.well-known/caldav') ||
+    pathname.startsWith('/.well-known/carddav') ||
     (pathname === '/' && !['GET', 'HEAD', 'POST'].includes(method));
 
 // ------------------------------------------------------------------ server --
@@ -781,7 +899,8 @@ async function handle(req, res) {
         if (['PUT', 'DELETE', 'MOVE', 'PROPPATCH'].includes(req.method) && crossOrigin(req)) {
             return fail(res, 403, 'Cross-origin request refused.');
         }
-        return handleDav(req, res, url, { authorised: () => davAuthorised(req), log });
+        const dav = url.pathname.startsWith('/dav/addressbooks') ? handleCardDav : handleDav;
+        return dav(req, res, url, { authorised: () => davAuthorised(req), log });
     }
 
     const isApi = url.pathname.startsWith('/api/') || url.pathname === '/healthz';

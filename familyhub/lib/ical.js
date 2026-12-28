@@ -400,3 +400,6 @@ export function taskFile(task) {
     lines.push('END:VTODO');
     return finish([...HEADER, ...lines]);
 }
+
+/* For vCards (lib/contacts.js), which escape and fold their lines the same way. */
+export { text as escapeText, fold };

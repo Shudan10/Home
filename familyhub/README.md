@@ -1,10 +1,11 @@
 # Family Hub
 
 A family board for [Quick Start Home](https://github.com/Shudan10/Home): the
-day at a glance, a shared calendar, reminders, the weather, and the meal
-planner it grew out of. Everything is kept on this server — nothing goes to
-iCloud, Google or anybody else. iPhones add it as a calendar account, so the
-events and reminders are in their own Calendar and Reminders apps, both ways.
+day at a glance, a shared calendar, reminders, contacts, the weather, and the
+meal planner it grew out of. Everything is kept on this server — nothing goes
+to iCloud, Google or anybody else. iPhones add it as a calendar account and a
+contacts account, so the events, reminders and contacts are in their own
+Calendar, Reminders and Contacts apps, both ways.
 
 Built for an iPad on the kitchen wall in landscape, and for phones.
 
@@ -48,6 +49,14 @@ installs keep their data; only the name on screen changed.
 - **Weather.** From [Open-Meteo](https://open-meteo.com), which needs no
   account or key. The town is set once for the house in Settings; only its
   rounded coordinates are sent, and the forecast is cached for 15 minutes.
+- **Contacts.** An address book for the family and one for each person, on
+  the Contacts tab: all of them at once or one at a time, with a search. A
+  contact has a name, a company, phones, emails and addresses (each with a
+  label, as on the phone), a birthday — with or without the year — notes and
+  a photo. Call, Text and Email buttons are on a saved one. Birthdays are on
+  the calendar and the Overview, with the age when the year is known, and
+  tapping one opens the contact. Removing someone moves their contacts to the
+  family's book.
 - **On your iPhone.** The hub is also a CalDAV server, so an iPhone can add it
   as a calendar account. Events and reminders are then in the phone's own
   apps, and adding, changing or ticking them there changes them here. See
@@ -174,6 +183,35 @@ There used to be a read-only calendar link to subscribe to instead. It is
 gone; a phone still subscribed to it should delete the subscription, or it
 shows the events twice beside the account.
 
+### The contacts account
+
+On the iPhone: Settings → Apps → Contacts → Contacts Accounts → Add Account →
+Other → Add CardDAV Account, with the same server address and password as the
+calendar account.
+
+The user name picks the address book, because the iPhone's Contacts app shows
+one address book per account: `family` is the family's, and a person's name
+(as it is in the hub, any capitals) is theirs. Anything else is the family's.
+Someone who wants both adds the account twice. Renaming a person in the hub
+means changing the user name on their phone to match. The calendar account
+does not check the user name, so either works there.
+
+Contacts already on a phone stay in iCloud; new ones go to whichever account
+is the Default Account in the phone's Contacts settings.
+
+- **Birthdays** are not sent to the calendar account: the phone shows them in
+  its own Birthdays calendar from the contacts, and sending them too would put
+  each one there twice.
+- **Details the hub has no field for** — a website, a nickname, related
+  names, social profiles — are kept as they came and sent back, as with
+  events. A photo given only as a link is kept as the link.
+- **Contact groups**, which the Mac's Contacts app saves as cards of their own,
+  are kept and sent back untouched; the hub does not show them.
+
+It is `lib/carddav.js`, with the vCard reading and writing in
+`lib/contacts.js`; it shares its sign-in, its principal and its XML with the
+calendar account.
+
 ## Data
 
 JSON files in `/data`:
@@ -186,6 +224,11 @@ JSON files in `/data`:
 - `tasks.json` — reminders, one-off and repeating, with the days each was
   ticked. Events and reminders made on a phone also keep the phone's own name
   for them (`uid`, `href`) and any details the hub has no field for (`extra`).
+- `contacts.json` — the contacts, each with its address book (`family` or a
+  person's id). Ones made on a phone keep its names for them and the details
+  the hub has no field for, as events do.
+- `contact-photos/` — one file per contact photo, named by the contact's id,
+  so `contacts.json` stays small.
 - `settings.json` — the town, the units, and the hub's public address.
 
 Written to a temp file and renamed over the target, so a crash midway cannot

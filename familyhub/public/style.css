@@ -1495,3 +1495,78 @@ body::after {
     box-shadow: 0 2px 8px var(--glow);
 }
 .repeat-pick .segmented button.is-active::before { content: '✓ '; }
+
+/* ------------------------------------------------------------- contacts -- */
+
+.book-filter { display: flex; flex-wrap: wrap; gap: 8px; margin-bottom: 14px; }
+.book-filter .who-chip.is-active {
+    border-color: var(--who);
+    background: color-mix(in srgb, var(--who) 22%, transparent);
+}
+.book-filter .who-chip { background: none; padding: 5px 12px 5px 5px; }
+.book-filter .who-chip.no-avatar { padding-left: 12px; }
+
+.contact-card { padding-top: 4px; padding-bottom: 4px; }
+.contact-letter {
+    color: var(--accent);
+    font-size: 13px;
+    font-weight: 700;
+    padding: 12px 2px 4px;
+    border-top: 1px solid var(--line);
+}
+.contact-letter:first-child { border-top: 0; }
+.contact-row { border-top: 0; }
+.contact-main { flex: 1; min-width: 0; display: flex; flex-direction: column; }
+.contact-main .member-name { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.contact-sub { color: var(--muted); font-size: 13px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.contact-book { color: var(--muted); font-size: 12px; white-space: nowrap; display: inline-flex; align-items: center; gap: 5px; }
+.contact-book::before { content: ''; width: 8px; height: 8px; border-radius: 50%; background: var(--who); }
+
+.avatar.photo { background-size: cover; background-position: center; color: transparent; }
+
+.ct-top { display: flex; align-items: center; gap: 14px; margin-bottom: 14px; }
+.ct-photo {
+    width: 72px; height: 72px; border-radius: 50%;
+    display: grid; place-items: center;
+    background: var(--panel-2) center / cover no-repeat;
+    color: var(--muted); font-size: 28px; font-weight: 700;
+    flex: 0 0 auto;
+}
+.ct-photo-actions { display: flex; flex-wrap: wrap; gap: 8px; }
+button.mini, .ct-photo-pick {
+    font-size: 14px;
+    padding: 6px 12px;
+    min-height: 34px;
+}
+.ct-photo-pick {
+    display: inline-flex; align-items: center;
+    margin: 0;
+    color: var(--text);
+    font-weight: 560;
+    border: 1px solid var(--line);
+    border-radius: var(--radius-sm);
+    cursor: pointer;
+}
+.ct-quick { display: flex; flex-wrap: wrap; gap: 8px; margin-bottom: 14px; }
+.ct-quick a {
+    flex: 1 1 0;
+    min-width: 80px;
+    text-align: center;
+    text-decoration: none;
+    color: var(--accent);
+    font-weight: 600;
+    font-size: 14px;
+    padding: 9px 10px;
+    border-radius: var(--radius-sm);
+    background: color-mix(in srgb, var(--accent) 12%, transparent);
+}
+.ct-group { border: 0; padding: 0; margin: 0 0 14px; }
+.ct-group legend { color: var(--muted); font-size: 13px; font-weight: 560; padding: 0 0 7px; }
+.ct-line { display: flex; gap: 8px; align-items: center; margin-bottom: 8px; }
+.ct-line select { flex: 0 0 34%; max-width: 150px; }
+.ct-line input { flex: 1; min-width: 0; }
+.ct-line .ct-remove { flex: 0 0 auto; padding: 6px 10px; color: var(--danger); border-color: transparent; background: none; font-size: 20px; line-height: 1; }
+.ct-address { border: 1px solid var(--line); border-radius: var(--radius-sm); padding: 10px; margin-bottom: 8px; display: grid; gap: 8px; }
+.ct-address .ct-line { margin: 0; }
+.ct-address .row input { min-width: 0; }
+.ct-bday select, .ct-bday input { flex: 1; min-width: 0; }
