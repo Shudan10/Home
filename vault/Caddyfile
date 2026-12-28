@@ -19,9 +19,14 @@
 
 	tls {
 		dns cloudflare {env.CLOUDFLARE_API_TOKEN}
-		# Asked of Cloudflare's own resolvers, so a home router's DNS is not
-		# what decides whether the proof has appeared yet.
-		resolvers 1.1.1.1 1.0.0.1
+		# No checking from here that the proof record has appeared: a while
+		# after writing it, Let's Encrypt is simply asked to look. Many home
+		# routers and providers answer every DNS lookup themselves, whatever
+		# server it was sent to, and remember "no such record" from the first
+		# look -- so Caddy's own check never saw the record and gave up each
+		# time. Let's Encrypt looks from outside, where that does not happen.
+		propagation_delay 30s
+		propagation_timeout -1
 	}
 	encode zstd gzip
 	header {
