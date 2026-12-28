@@ -9,6 +9,10 @@
  *   pack-stdin <name> <dest> <previous fp>      stdin (a dump), encrypted
  *   read <dest>                                 the folder's manifest
  *   finish <dest> <uid> <gid>                   README and ownership
+ *   check <file>                                one part, decrypted and read through
+ *   safety <name> <folder>                      what /target holds now, kept before a restore
+ *   restore <file>                              one part, unpacked into /target
+ *   decrypt <file>                              one part, decrypted (and gunzipped) to stdout
  *
  * Parts are encrypted in the format the openssl command reads, so a backup
  * can be opened anywhere without this panel:
@@ -25,7 +29,7 @@ import { spawn } from 'node:child_process';
 import crypto from 'node:crypto';
 import fs from 'node:fs';
 import path from 'node:path';
-import { createGzip } from 'node:zlib';
+import { createGunzip, createGzip } from 'node:zlib';
 import { fileURLToPath } from 'node:url';
 
 export const ITERATIONS = 600_000;
@@ -303,6 +307,109 @@ async function finish(dest, uid, gid) {
     }
 }
 
+// ------------------------------------------------------------- restoring --
+
+/* A part's decrypted stream: the header is read for its salt, the rest goes through the cipher. */
+function decryptStream(file) {
+    const passphrase = passphraseOrFail();
+    const fd = fs.openSync(file, 'r');
+    const head = Buffer.alloc(16);
+    fs.readSync(fd, head, 0, 16, 0);
+    fs.closeSync(fd);
+    if (head.subarray(0, 8).toString('latin1') !== 'Salted__') fail(`${path.basename(file)} is not a backup part.`);
+    const { key, iv } = keyFor(passphrase, head.subarray(8, 16));
+    const decipher = crypto.createDecipheriv('aes-256-cbc', key, iv);
+    return fs.createReadStream(file, { start: 16 }).pipe(decipher);
+}
+
+const isSql = (file) => file.endsWith('.sql.gz.enc');
+
+/* Read all the way through before anything is replaced: a damaged part, or the wrong passphrase, fails here. */
+async function check(file) {
+    const plain = decryptStream(file);
+    if (isSql(file)) {
+        const gz = plain.pipe(createGunzip());
+        let n = 0;
+        gz.on('data', (d) => (n += d.length));
+        await new Promise((resolve, reject) => {
+            gz.on('end', resolve);
+            gz.on('error', () => reject(new Error('That part could not be read: it is damaged, or the passphrase is not the one it was made with.')));
+            plain.on('error', () => reject(new Error('That part could not be read: the passphrase is not the one it was made with.')));
+        });
+        process.stdout.write(JSON.stringify({ ok: true, bytes: n }));
+        return;
+    }
+    const tar = spawn('tar', ['tzf', '-'], { stdio: ['pipe', 'ignore', 'pipe'] });
+    plain.on('error', () => tar.stdin.destroy());
+    plain.pipe(tar.stdin);
+    const code = await new Promise((resolve) => tar.on('close', resolve));
+    if (code !== 0) fail('That part could not be read: it is damaged, or the passphrase is not the one it was made with.');
+    process.stdout.write(JSON.stringify({ ok: true }));
+}
+
+const roots = () => (process.env.INCLUDE ? process.env.INCLUDE.split('\n').filter(Boolean) : ['']);
+const safeRel = (r) => !r.split('/').includes('..') && !r.startsWith('/');
+
+/* What /target holds now, as <folder>/<name>.tar.gz, before it is replaced. */
+async function safety(name, folder) {
+    if (!/^[a-z0-9-]+$/.test(name)) fail('Bad part name.');
+    fs.mkdirSync(folder, { recursive: true });
+    const present = roots().filter((r) => safeRel(r) && fs.existsSync(path.join('/target', r)));
+    if (!present.length) {
+        process.stdout.write(JSON.stringify({ ok: true, empty: true }));
+        return;
+    }
+    const out = path.join(folder, `${name}.tar.gz`);
+    const tar = spawn('tar', ['czf', out, '-C', '/target', ...present.map((r) => (r ? `./${r}` : '.'))], { stdio: ['ignore', 'ignore', 'pipe'] });
+    let err = '';
+    tar.stderr.on('data', (d) => (err += d));
+    const code = await new Promise((resolve) => tar.on('close', resolve));
+    if (code !== 0) fail(`Could not keep a copy of what is there now: ${err.trim().split('\n').pop() || `tar exited ${code}`}. Nothing was replaced.`);
+    process.stdout.write(JSON.stringify({ ok: true, file: out }));
+}
+
+/*
+ * One part unpacked into /target. Only what the part covers is cleared
+ * first -- the whole volume for an app's own, or just its folders (config,
+ * custom_apps...) for one that holds a piece of a volume -- and only after
+ * check and safety have both succeeded.
+ */
+async function restore(file) {
+    const rs = roots();
+    if (!rs.every(safeRel)) fail('Bad folder in the part.');
+    // NOWIPE: unpacked over what is there (the panel's settings, where newer
+    // files the backup does not name are kept).
+    for (const r of process.env.NOWIPE === '1' ? [] : rs) {
+        const p = path.join('/target', r);
+        if (!r) {
+            for (const name of fs.readdirSync('/target')) fs.rmSync(path.join('/target', name), { recursive: true, force: true });
+        } else {
+            fs.rmSync(p, { recursive: true, force: true });
+        }
+    }
+    const tar = spawn('tar', ['xzf', '-', '-C', '/target'], { stdio: ['pipe', 'ignore', 'pipe'] });
+    let err = '';
+    tar.stderr.on('data', (d) => (err += d));
+    const plain = decryptStream(file);
+    plain.on('error', () => tar.stdin.destroy());
+    plain.pipe(tar.stdin);
+    const code = await new Promise((resolve) => tar.on('close', resolve));
+    if (code !== 0) fail(`Unpacking failed: ${err.trim().split('\n').pop() || `tar exited ${code}`}. The copy kept before the restore has what was there.`);
+    process.stdout.write(JSON.stringify({ ok: true }));
+}
+
+/* A part to stdout, plain: a database dump on its way back in. */
+async function decrypt(file) {
+    const plain = decryptStream(file);
+    const out = isSql(file) ? plain.pipe(createGunzip()) : plain;
+    out.pipe(process.stdout);
+    await new Promise((resolve, reject) => {
+        out.on('end', resolve);
+        out.on('error', reject);
+        plain.on('error', reject);
+    });
+}
+
 // Only when run as the helper; lib/backups.js imports the names above.
 if (process.argv[1] && path.resolve(process.argv[1]) === fileURLToPath(import.meta.url)) {
     const [cmd, ...rest] = process.argv.slice(2);
@@ -311,6 +418,10 @@ if (process.argv[1] && path.resolve(process.argv[1]) === fileURLToPath(import.me
         else if (cmd === 'pack-stdin') await packStdin(rest[0], rest[1], rest[2]);
         else if (cmd === 'read') read(rest[0]);
         else if (cmd === 'finish') await finish(rest[0], rest[1], rest[2]);
+        else if (cmd === 'check') await check(rest[0]);
+        else if (cmd === 'safety') await safety(rest[0], rest[1]);
+        else if (cmd === 'restore') await restore(rest[0]);
+        else if (cmd === 'decrypt') await decrypt(rest[0]);
         else fail(`Unknown command ${cmd}`);
     } catch (err) {
         fail(err.message);

@@ -5124,6 +5124,7 @@ async function loadBackups() {
     $('backup-drive-run').disabled = noPass || !drives.length;
     $('backup-nc-run').disabled = noPass || !users.length;
     $('backup-nightly').disabled = noPass && !b.nightly.enabled;
+    fillRestoreFrom(drives, users, b.nextcloudUser);
     lastRun('backup-drive-last', b.last.drive);
     lastRun('backup-nc-last', b.last.nextcloud);
     lastRun('backup-nightly-last', b.last.nightly);
@@ -5184,4 +5185,108 @@ async function saveNightly() {
 $('backup-nightly').addEventListener('change', saveNightly);
 $('backup-nightly-drive').addEventListener('change', () => {
     if ($('backup-nightly').checked) saveNightly();
+});
+
+
+// ---------------------------------------------------------------- restore ---
+
+/* Every place a backup can be: the drives plugged in, and each Nextcloud account's QSH Backup folder. */
+function fillRestoreFrom(drives, users, preferredUser) {
+    const sel = $('restore-from');
+    const keep = sel.value;
+    const opts = [
+        ...drives.map((d) => Object.assign(document.createElement('option'), { value: `drive:${d.path}`, textContent: `${d.name} (QSH Backup)` })),
+        ...users.map((u) => Object.assign(document.createElement('option'), { value: `nextcloud:${u.id}`, textContent: `Nextcloud: ${u.name} (QSH Backup)` })),
+    ];
+    if (!opts.length) opts.push(Object.assign(document.createElement('option'), { value: '', textContent: 'No drive or Nextcloud to restore from' }));
+    sel.replaceChildren(...opts);
+    if ([...sel.options].some((o) => o.value === keep)) sel.value = keep;
+    else if (preferredUser && !drives.length) sel.value = `nextcloud:${preferredUser}`;
+}
+
+const restoreWhere = () => {
+    const v = $('restore-from').value;
+    const i = v.indexOf(':');
+    const kind = v.slice(0, i);
+    const rest = v.slice(i + 1);
+    return kind === 'nextcloud' ? { kind, user: rest } : { kind: 'drive', anchor: rest };
+};
+
+$('restore-from').addEventListener('change', () => {
+    $('restore-parts').hidden = true;
+    $('restore-go-row').hidden = true;
+});
+
+$('restore-look').addEventListener('click', async () => {
+    const err = $('restore-error');
+    err.hidden = true;
+    const host = $('restore-parts');
+    $('restore-look').disabled = true;
+    try {
+        const r = await api('/api/backups/inspect', { method: 'POST', body: { ...restoreWhere(), passphrase: $('restore-pass').value } });
+        if (!r.parts.length) {
+            host.hidden = false;
+            host.replaceChildren(Object.assign(document.createElement('p'), { className: 'muted', textContent: 'There is no backup there yet.' }));
+            $('restore-go-row').hidden = true;
+            return;
+        }
+        host.replaceChildren(
+            ...r.parts.map((p) => {
+                const row = document.createElement('label');
+                row.className = 'check restore-part';
+                const box = document.createElement('input');
+                box.type = 'checkbox';
+                box.value = p.name;
+                const why = !p.known ? 'not one this panel can put back' : !p.opens ? 'the passphrase does not open it' : !p.installed ? 'install the app first' : '';
+                box.disabled = Boolean(why);
+                const text = document.createElement('span');
+                const when = p.savedAt ? new Date(p.savedAt).toLocaleString() : 'unknown date';
+                text.textContent = `${p.label} — saved ${when}${p.size ? `, ${fmtSize(p.size)}` : ''}${why ? ` (${why})` : ''}`;
+                row.append(box, text);
+                return row;
+            }),
+        );
+        host.hidden = false;
+        $('restore-go-row').hidden = false;
+    } catch (e) {
+        err.textContent = e.message;
+        err.hidden = false;
+    } finally {
+        $('restore-look').disabled = false;
+    }
+});
+
+$('restore-go').addEventListener('click', async () => {
+    const boxes = [...$('restore-parts').querySelectorAll('input:checked')];
+    const err = $('restore-error');
+    err.hidden = true;
+    if (!boxes.length) {
+        err.textContent = 'Tick the parts to put back.';
+        err.hidden = false;
+        return;
+    }
+    const labels = boxes.map((b) => b.parentElement.querySelector('span').textContent.split(' — ')[0]);
+    const ok = await askConfirm({
+        title: `Restore ${labels.length === 1 ? labels[0] : `${labels.length} parts`}?`,
+        body: `This replaces what these have now with the backup: ${labels.join(', ')}. Each app is stopped while it happens and started again after. What is there now is kept in restore-safety in the install folder first, so it can be undone.${boxes.some((b) => b.value === 'panel') ? ' Restoring the panel’s settings restarts the panel at the end.' : ''}`,
+        confirmLabel: 'Restore',
+        danger: true,
+        requireText: 'RESTORE',
+    });
+    if (!ok) return;
+    $('restore-go').disabled = true;
+    try {
+        const r = await api('/api/backups/restore', {
+            method: 'POST',
+            body: { ...restoreWhere(), passphrase: $('restore-pass').value, parts: boxes.map((b) => b.value), confirm: 'RESTORE' },
+        });
+        toast('Restoring: follow it in the Update Queue');
+        if (r.jobId) await waitForJob(r.jobId);
+    } catch (e) {
+        err.textContent = e.message;
+        err.hidden = false;
+    } finally {
+        $('restore-go').disabled = false;
+        $('restore-pass').value = '';
+    }
 });

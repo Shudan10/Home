@@ -213,7 +213,7 @@ password vault — but not Nextcloud's own files, which already reach your
 devices through Nextcloud. Three ways:
 
 - **To a drive**, now: pick one plugged into this machine.
-- **To Nextcloud**, now: into a `QSH` folder in the account you pick, so it
+- **To Nextcloud**, now: into a `QSH Backup` folder in the account you pick, so it
   syncs wherever that account syncs.
 - **Every night at 3 AM** your time, to a drive.
 
@@ -221,7 +221,7 @@ Each place holds one backup, kept current: a part that changed is saved again
 and swapped in, one that did not is left alone, and a night with nothing
 changed writes nothing (Nextcloud's database, which its background jobs write
 to all day, has usually changed). It writes only in its own folder (`QSH
-Backup` on a drive), only files it names itself, never through a link, and it
+Backup`, on a drive or in Nextcloud), only files it names itself, never through a link, and it
 deletes nothing — not even its own parts: one that could not be saved this
 time, or whose app is gone, keeps its last copy. Jellyfin and the vault are
 paused for the moment theirs is read, and anything a backup left paused is let
@@ -231,6 +231,16 @@ account that has signed in to Nextcloud at least once. Everything is encrypted w
 you set, in the format `openssl enc -d -aes-256-cbc -pbkdf2 -iter 600000 -md
 sha256` opens, so a backup can be read on any Mac or Linux without the panel;
 each folder has a `HOW TO RESTORE.txt`.
+
+**Restore**, on the same page, puts chosen parts back: pick the drive or
+Nextcloud account the backup is in, look inside, tick what to restore (say,
+only Family Hub), and type RESTORE. The passphrase is checked and every part
+read all the way through before anything is replaced; then, part by part,
+what the app has now is kept in `restore-safety/<date>/` in the install folder
+(never deleted by the panel, so a restore can be undone), the app is stopped,
+its data replaced, and it is started again. A backup made with another
+passphrase opens with that one typed in. Restoring the panel's own settings
+restarts the panel at the end.
 
 ## Staying up to date
 

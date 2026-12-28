@@ -1125,6 +1125,35 @@ backupRoute('POST', /^\/api\/backups\/run$/, async (req, res) => {
     sendJson(res, 202, { ok: true, jobId: job.id });
 });
 
+const backupWhere = (body) =>
+    body.kind === 'nextcloud' ? { kind: 'nextcloud', user: String(body.user ?? '') } : { kind: 'drive', anchor: String(body.anchor ?? '') };
+
+/* What a backup holds, for choosing what to put back. Read-only. */
+backupRoute('POST', /^\/api\/backups\/inspect$/, async (req, res) => {
+    const body = await readBody(req);
+    sendJson(res, 200, await backups.inspect(backupWhere(body), body.passphrase));
+});
+
+/*
+ * Puts chosen parts back. Typed confirmation, as for uninstalling: this
+ * replaces live data (a copy of which is kept first).
+ */
+backupRoute('POST', /^\/api\/backups\/restore$/, async (req, res) => {
+    const body = await readBody(req);
+    if (String(body.confirm ?? '') !== 'RESTORE') return fail(res, 400, 'Type RESTORE to confirm.');
+    const parts = Array.isArray(body.parts) ? body.parts.map(String) : [];
+    if (!parts.length) return fail(res, 400, 'Pick at least one part to put back.');
+    const where = backupWhere(body);
+    const job = jobs.start(`Restore from ${where.kind === 'nextcloud' ? 'Nextcloud' : where.anchor.split('/').pop()}`, async (onLine) => {
+        const r = await backups.restore(where, body.passphrase, parts, onLine);
+        if (r.restartPanel) {
+            onLine('Restarting the panel on its restored settings. This page comes back in a moment.');
+            await selfservice.restartManager();
+        }
+    }, { key: 'backup-restore' });
+    sendJson(res, 202, { ok: true, jobId: job.id });
+});
+
 backupRoute('PUT', /^\/api\/backups\/nightly$/, async (req, res) => {
     const body = await readBody(req);
     sendJson(res, 200, await backups.setNightly({ enabled: body.enabled === true, anchor: String(body.anchor ?? ''), tz: String(body.tz ?? '') }));

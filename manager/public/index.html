@@ -1637,7 +1637,7 @@
           <p class="hint">
             Each place holds one backup, kept up to date: what changed is saved
             again, what did not is left alone. It writes only in its own folder
-            (<b>QSH Backup</b> on a drive, <b>QSH</b> in Nextcloud) and never
+            (<b>QSH Backup</b>, on a drive or in Nextcloud) and never
             touches anything else there.
           </p>
         </article>
@@ -1672,7 +1672,7 @@
         <article class="card">
           <h3>Back up to Nextcloud</h3>
           <p class="muted">
-            Into a <b>QSH</b> folder in a Nextcloud account, so it syncs to the
+            Into a <b>QSH Backup</b> folder in a Nextcloud account, so it syncs to the
             computers and drives that account syncs to.
           </p>
           <label class="inline">Account <select id="backup-nc-user"></select></label>
@@ -1697,13 +1697,27 @@
           <p class="error" id="backup-nightly-error" hidden></p>
         </article>
 
-        <article class="card span2">
-          <h3>Putting a backup back</h3>
+        <article class="card span2 danger-zone">
+          <h3>Restore</h3>
           <p class="muted">
-            Each backup folder has a <b>HOW TO RESTORE.txt</b> beside the files,
-            with the commands. A file opens on any Mac or Linux with:
+            Puts chosen parts of a backup back, replacing what the apps have
+            now. Before each part is replaced, what is there is kept in
+            <b>restore-safety</b> in the install folder, and the panel never
+            deletes those copies &mdash; so a restore can be undone.
           </p>
-          <pre class="cmd">openssl enc -d -aes-256-cbc -pbkdf2 -iter 600000 -md sha256 -in passwords.tar.gz.enc -out passwords.tar.gz</pre>
+          <div class="row">
+            <label class="inline">From <select id="restore-from"></select></label>
+            <label class="inline">Passphrase <input type="password" id="restore-pass" autocomplete="off" placeholder="only if it is not the one set above"></label>
+          </div>
+          <div class="row end"><button type="button" id="restore-look" class="ghost">Look inside</button></div>
+          <div id="restore-parts" hidden></div>
+          <div class="row end" id="restore-go-row" hidden><button type="button" id="restore-go" class="danger">Restore the ticked parts</button></div>
+          <p class="error" id="restore-error" hidden></p>
+          <p class="hint">
+            Each backup folder also has a <b>HOW TO RESTORE.txt</b> with the
+            commands to do it by hand. A part opens on any Mac or Linux with
+            <code>openssl enc -d -aes-256-cbc -pbkdf2 -iter 600000 -md sha256 -in passwords.tar.gz.enc -out passwords.tar.gz</code>.
+          </p>
         </article>
       </div>
     </section>
