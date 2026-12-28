@@ -21,6 +21,12 @@ installs keep their data; only the name on screen changed.
   looking — events and dinners are changed on their own tabs — except that a
   reminder can be ticked off there; late reminders wait on today. A busy day scrolls inside its own column. On a phone the rows stack
   and the days become a list. It notices midnight.
+- **Staying put.** A refresh comes back to the same tab — it is in the
+  address, as `#calendar`, `#contacts` and so on — with the same week, month
+  or day, the same address book, and scrolled to the same place. Dates more
+  than half a day old are not brought back, so a board refreshed the next
+  morning shows today; a new tab, or the home-screen app opened afresh,
+  starts on the Overview.
 - **Keeping fresh.** Whatever tab is showing — the Overview, the calendar, reminders,
   or the week's meal plan — is read again every five minutes while
   it is on screen, and straight away when the app comes back after being away,

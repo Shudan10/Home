@@ -240,6 +240,98 @@ const VIEWS = {
 };
 const FOOD_VIEWS = ['plan', 'meals'];
 
+// ---------------------------------------------------------- staying put --
+
+/*
+ * Where you are survives a refresh: the tab is in the address (#calendar,
+ * #contacts...), and the rest -- the week, month or day on screen, the
+ * calendar's month-or-week, the address book showing, how far down the page
+ * -- is kept for this tab in sessionStorage, so a new tab or a home-screen
+ * app opened fresh still starts on the Overview. Dates older than half a day
+ * are not brought back: a board refreshed the next morning shows today.
+ */
+const VIEW_HASH = { today: '', cal: 'calendar', tasks: 'reminders', contacts: 'contacts', plan: 'meals', meals: 'meal-library', settings: 'settings' };
+const PLACE_KEY = 'familyhub.place';
+const PLACE_FRESH_MS = 12 * 3600_000;
+
+/* The page scrolls inside <main> on a landscape iPad, and as a whole on a phone. */
+const scroller = () => {
+    const main = document.querySelector('main');
+    return main && getComputedStyle(main).overflowY === 'auto' ? main : document.scrollingElement;
+};
+
+function savePlace() {
+    if (!state.weekStart) return;
+    try {
+        sessionStorage.setItem(
+            PLACE_KEY,
+            JSON.stringify({
+                view: state.view,
+                foodView: state.foodView,
+                calScope: state.calScope,
+                weekStart: isoDate(state.weekStart),
+                monthStart: isoDate(state.monthStart),
+                taskDay: state.taskDay,
+                bookFilter: state.bookFilter,
+                scroll: Math.round(scroller().scrollTop),
+                at: Date.now(),
+            }),
+        );
+    } catch {
+        /* private browsing: a refresh just starts afresh */
+    }
+}
+
+/** The view the address names, with whatever else was kept for it. Null for none. */
+function restorePlace() {
+    const name = decodeURIComponent(location.hash.slice(1));
+    const view = Object.keys(VIEW_HASH).find((v) => VIEW_HASH[v] && VIEW_HASH[v] === name);
+    if (!view) return null;
+    let kept = null;
+    try {
+        kept = JSON.parse(sessionStorage.getItem(PLACE_KEY) || 'null');
+    } catch {
+        kept = null;
+    }
+    if (kept && kept.view === view) {
+        if (FOOD_VIEWS.includes(kept.foodView)) state.foodView = kept.foodView;
+        if (kept.calScope === 'week' || kept.calScope === 'month') state.calScope = kept.calScope;
+        if (typeof kept.bookFilter === 'string') state.bookFilter = kept.bookFilter;
+        const iso = /^\d{4}-\d{2}-\d{2}$/;
+        if (Date.now() - kept.at < PLACE_FRESH_MS) {
+            if (iso.test(kept.weekStart)) state.weekStart = parseIso(kept.weekStart);
+            if (iso.test(kept.monthStart)) state.monthStart = parseIso(kept.monthStart);
+            if (iso.test(kept.taskDay)) state.taskDay = kept.taskDay;
+        }
+    }
+    return { view, scroll: kept?.view === view ? kept.scroll : 0 };
+}
+
+/*
+ * Back down the page once there is a page to scroll: the view loads in its
+ * own time, so this tries a few times, and stops if somebody scrolls first.
+ */
+function restoreScroll(top) {
+    if (!top) return;
+    const box = scroller();
+    let tries = 0;
+    let moved = false;
+    const stop = () => (moved = true);
+    window.addEventListener('wheel', stop, { once: true, passive: true });
+    window.addEventListener('touchstart', stop, { once: true, passive: true });
+    const attempt = () => {
+        if (moved) return;
+        box.scrollTop = top;
+        if (Math.abs(box.scrollTop - top) > 2 && ++tries < 12) setTimeout(attempt, 150);
+    };
+    setTimeout(attempt, 0);
+}
+
+window.addEventListener('pagehide', savePlace);
+document.addEventListener('visibilitychange', () => {
+    if (document.hidden) savePlace();
+});
+
 function setView(requested) {
     // The Meals tab opens whichever of its three was open last.
     let view = requested === 'food' ? state.foodView : requested;
@@ -247,6 +339,10 @@ function setView(requested) {
     if (FOOD_VIEWS.includes(view)) state.foodView = view;
     state.view = view;
     const def = VIEWS[view];
+    // In the address, so a refresh comes back here. Replaced rather than
+    // pushed: the tabs are not pages to go Back through.
+    const hash = VIEW_HASH[view] ? `#${VIEW_HASH[view]}` : '';
+    if (location.hash !== hash) history.replaceState(null, '', `${location.pathname}${location.search}${hash}`);
 
     for (const tab of document.querySelectorAll('.tab')) {
         tab.classList.toggle('is-active', tab.dataset.view === def.tab);
@@ -2709,8 +2805,10 @@ $('randomer-close').addEventListener('click', () => $('randomer').close());
         state.passwordRequired = session.required;
         $('gate').hidden = true;
         $('app').hidden = false;
+        const place = restorePlace();
         await loadAll();
-        setView('today');
+        setView(place?.view ?? 'today');
+        restoreScroll(place?.scroll);
     } catch {
         showGate();
     }
