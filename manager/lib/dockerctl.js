@@ -104,9 +104,11 @@ export function errorTail(text, lines = ERROR_LINES) {
  * secret reaches `docker exec -e NAME` without appearing in any process list:
  * named without a value, docker takes it from its own environment.
  */
-export function run(cmd, args, { onLine, timeoutMs = 15 * 60_000, cwd = STACK_LOCAL, env } = {}) {
+export function run(cmd, args, { onLine, timeoutMs = 15 * 60_000, cwd = STACK_LOCAL, env, input } = {}) {
     return new Promise((resolve, reject) => {
         const child = spawn(cmd, args, { cwd, env: { ...process.env, ...env } });
+        // `input` goes to the command's stdin, which is then closed.
+        if (input !== undefined) child.stdin.end(input);
         // Whichever job's function this was called from, however far down.
         const entry = { child, jobId: jobContext.getStore()?.id ?? null };
         if (entry.jobId) LIVE.add(entry);

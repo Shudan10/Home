@@ -178,6 +178,13 @@
         </button>
       </div>
       <div class="nav-row">
+        <button class="nav-item" data-tab="backups" title="Backups">
+          <span class="nav-dot"></span>
+          <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 7h16v12a1 1 0 01-1 1H5a1 1 0 01-1-1z"/><path d="M3 4h18v3H3z"/><path d="M10 11h4"/></svg>
+          <span class="label">Backups</span>
+        </button>
+      </div>
+      <div class="nav-row">
         <button class="nav-item" data-tab="global" title="Global settings">
           <span class="nav-dot"></span>
           <svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.7 1.7 0 00.3 1.9l.1.1a2 2 0 11-2.8 2.8l-.1-.1a1.7 1.7 0 00-1.9-.3 1.7 1.7 0 00-1 1.5v.2a2 2 0 11-4 0v-.1a1.7 1.7 0 00-1.1-1.6 1.7 1.7 0 00-1.9.4l-.1.1a2 2 0 11-2.8-2.8l.1-.1a1.7 1.7 0 00.3-1.9 1.7 1.7 0 00-1.5-1H3a2 2 0 110-4h.1A1.7 1.7 0 004.7 9a1.7 1.7 0 00-.4-1.9l-.1-.1a2 2 0 112.8-2.8l.1.1a1.7 1.7 0 001.9.3H9a1.7 1.7 0 001-1.5V3a2 2 0 114 0v.1a1.7 1.7 0 001 1.5 1.7 1.7 0 001.9-.3l.1-.1a2 2 0 112.8 2.8l-.1.1a1.7 1.7 0 00-.3 1.9V9a1.7 1.7 0 001.5 1H21a2 2 0 110 4h-.1a1.7 1.7 0 00-1.5 1z"/></svg>
@@ -1611,6 +1618,92 @@
           <p class="muted">The last ten, newest first. Click one to read its log.</p>
           <p class="muted" id="queue-history-empty">Nothing has finished since the panel started.</p>
           <ol class="queue-list" id="queue-history"></ol>
+        </article>
+      </div>
+    </section>
+
+    <section id="tab-backups" class="tab">
+      <div class="grid">
+        <article class="card span2">
+          <h3>Backups</h3>
+          <p class="muted">
+            Everything the panel and its apps need to be put back: the panel's
+            settings and passwords, Nextcloud's database and settings, Jellyfin's
+            library, Family Hub, Email Aliases and the password vault. Not
+            Nextcloud's own files, which already reach your devices and drive
+            through Nextcloud.
+          </p>
+          <ul class="plain" id="backup-sources"></ul>
+          <p class="hint">
+            Each place holds one backup, kept up to date: what changed is saved
+            again, what did not is left alone. It writes only in its own folder
+            (<b>QSH Backup</b> on a drive, <b>QSH</b> in Nextcloud) and never
+            touches anything else there.
+          </p>
+        </article>
+
+        <article class="card span2">
+          <h3>Passphrase</h3>
+          <p class="muted">
+            Backups hold every password and key in the house, so they are
+            encrypted with this. Without it nobody can open them &mdash; and if it
+            is lost, neither can you. Write it down somewhere safe.
+          </p>
+          <div id="backup-pass-state" class="verdict"></div>
+          <div class="row">
+            <label class="inline">New passphrase <input type="password" id="backup-pass" autocomplete="new-password" placeholder="at least 12 characters"></label>
+            <label class="inline">Again <input type="password" id="backup-pass2" autocomplete="new-password"></label>
+          </div>
+          <div class="row end"><button type="button" id="backup-pass-save" class="primary">Set passphrase</button></div>
+          <p class="error" id="backup-pass-error" hidden></p>
+        </article>
+
+        <article class="card">
+          <h3>Back up to a drive</h3>
+          <p class="muted">Pick a drive plugged into this machine and back up now.</p>
+          <label class="inline">Drive <select id="backup-drive"></select></label>
+          <div class="row end">
+            <button type="button" id="backup-drives-refresh" class="ghost">Look again</button>
+            <button type="button" id="backup-drive-run" class="primary">Back up now</button>
+          </div>
+          <div id="backup-drive-last" class="verdict" hidden></div>
+        </article>
+
+        <article class="card">
+          <h3>Back up to Nextcloud</h3>
+          <p class="muted">
+            Into a <b>QSH</b> folder in a Nextcloud account, so it syncs to the
+            computers and drives that account syncs to.
+          </p>
+          <label class="inline">Account <select id="backup-nc-user"></select></label>
+          <div class="row end"><button type="button" id="backup-nc-run" class="primary">Back up to Nextcloud</button></div>
+          <div id="backup-nc-last" class="verdict" hidden></div>
+        </article>
+
+        <article class="card span2">
+          <h3>Every night at 3 AM</h3>
+          <div class="toggle-row">
+            <div class="toggle-text">
+              <strong>Nightly backup</strong>
+              <span class="muted">To the drive below, at 3 AM your time. A night with nothing changed writes nothing.</span>
+            </div>
+            <label class="switch">
+              <input type="checkbox" id="backup-nightly" aria-label="Nightly backup">
+              <span class="track"></span>
+            </label>
+          </div>
+          <label class="inline">Drive <select id="backup-nightly-drive"></select></label>
+          <div id="backup-nightly-last" class="verdict" hidden></div>
+          <p class="error" id="backup-nightly-error" hidden></p>
+        </article>
+
+        <article class="card span2">
+          <h3>Putting a backup back</h3>
+          <p class="muted">
+            Each backup folder has a <b>HOW TO RESTORE.txt</b> beside the files,
+            with the commands. A file opens on any Mac or Linux with:
+          </p>
+          <pre class="cmd">openssl enc -d -aes-256-cbc -pbkdf2 -iter 600000 -md sha256 -in passwords.tar.gz.enc -out passwords.tar.gz</pre>
         </article>
       </div>
     </section>

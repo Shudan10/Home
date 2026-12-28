@@ -204,6 +204,29 @@ device. **Global settings › Appearance** pins it to Light or Dark and picks a
 theme — the accent colour, the same set Family Hub has, holidays included.
 Both are saved in the browser, so each computer or phone keeps its own.
 
+## Backups
+
+**System › Backups** backs up everything the panel and its apps need to be put
+back — the panel's settings and passwords (`.env`, `conf/`), Nextcloud's
+database and settings, Jellyfin's library, Family Hub, Email Aliases and the
+password vault — but not Nextcloud's own files, which already reach your
+devices through Nextcloud. Three ways:
+
+- **To a drive**, now: pick one plugged into this machine.
+- **To Nextcloud**, now: into a `QSH` folder in the account you pick, so it
+  syncs wherever that account syncs.
+- **Every night at 3 AM** your time, to a drive.
+
+Each place holds one backup, kept current: a part that changed is saved again
+and swapped in, one that did not is left alone, and a night with nothing
+changed writes nothing. It writes only in its own folder (`QSH Backup` on a
+drive) and only files it names itself; the one thing it ever removes is one of
+its own files that its last backup listed and this one does not. Databases are
+paused for the moment they are read. Everything is encrypted with a passphrase
+you set, in the format `openssl enc -d -aes-256-cbc -pbkdf2 -iter 600000 -md
+sha256` opens, so a backup can be read on any Mac or Linux without the panel;
+each folder has a `HOW TO RESTORE.txt`.
+
 ## Staying up to date
 
 The panel checks once an hour whether it, or any app you have installed, has a

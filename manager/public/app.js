@@ -285,6 +285,7 @@ function selectTab(name) {
     if (name === 'tunnel') loadTunnel();
     // Devices come and go, so this is read fresh on arrival too.
     if (name === 'passwords') loadPasswords().catch(() => {});
+    if (name === 'backups') loadBackups().catch((e) => toast(e.message));
     if (name === 'tailscale') {
         loadTailscale();
         if (activeSubtab('tailscale') === 'ts-mullvad') loadMullvad();
@@ -5074,3 +5075,109 @@ $('connector-update').addEventListener('click', async () => {
     }
 });
 document.querySelector('[data-subtab="tunnel-connector"]')?.addEventListener('click', () => loadConnector());
+
+
+// ---------------------------------------------------------------- backups ---
+
+/*
+ * Backups to a drive, to Nextcloud, and every night at 3 AM. Each run is a
+ * job in the Update Queue; this page starts them and says how the last went.
+ */
+const fmtSize = (bytes) => (bytes >= 1e12 ? `${(bytes / 1e12).toFixed(1)} TB` : bytes >= 1e9 ? `${Math.round(bytes / 1e9)} GB` : `${Math.round(bytes / 1e6)} MB`);
+
+function lastRun(id, last) {
+    const box = $(id);
+    box.hidden = !last;
+    if (!last) return;
+    const when = new Date(last.at).toLocaleString();
+    box.className = last.ok ? 'verdict ok' : 'verdict bad';
+    box.textContent = last.ok
+        ? `${last.changed === false ? 'Nothing had changed' : 'Backed up'} ${when}${last.where ? `, in ${last.where}` : ''}.`
+        : `The backup ${when} did not finish: ${last.error}`;
+}
+
+function fillDrives(select, drives, current) {
+    const options = drives.map((d) => Object.assign(document.createElement('option'), { value: d.path, textContent: `${d.name} (${fmtSize(d.free)} free)` }));
+    if (!options.length) options.push(Object.assign(document.createElement('option'), { value: '', textContent: 'No drive plugged in' }));
+    select.replaceChildren(...options);
+    if (current && drives.some((d) => d.path === current)) select.value = current;
+}
+
+async function loadBackups() {
+    const [b, { drives }, { users }] = await Promise.all([api('/api/backups'), api('/api/backups/drives'), api('/api/backups/nextcloud-users')]);
+    $('backup-sources').replaceChildren(...b.sources.map((s) => Object.assign(document.createElement('li'), { textContent: s.label })));
+    const pass = $('backup-pass-state');
+    pass.className = b.passphraseSet ? 'verdict ok' : 'verdict bad';
+    pass.textContent = b.passphraseSet ? 'A passphrase is set. Changing it re-encrypts everything on the next backup.' : 'No passphrase yet: set one before the first backup.';
+    fillDrives($('backup-drive'), drives, b.last?.drive?.anchor);
+    fillDrives($('backup-nightly-drive'), drives, b.nightly.anchor);
+    const nc = $('backup-nc-user');
+    nc.replaceChildren(...users.map((u) => Object.assign(document.createElement('option'), { value: u.id, textContent: u.name === u.id ? u.id : `${u.name} (${u.id})` })));
+    if (!users.length) nc.replaceChildren(Object.assign(document.createElement('option'), { value: '', textContent: 'Nextcloud is not running' }));
+    else if (users.some((u) => u.id === b.nextcloudUser)) nc.value = b.nextcloudUser;
+    $('backup-nightly').checked = b.nightly.enabled;
+    const noPass = !b.passphraseSet;
+    $('backup-drive-run').disabled = noPass || !drives.length;
+    $('backup-nc-run').disabled = noPass || !users.length;
+    $('backup-nightly').disabled = noPass && !b.nightly.enabled;
+    lastRun('backup-drive-last', b.last.drive);
+    lastRun('backup-nc-last', b.last.nextcloud);
+    lastRun('backup-nightly-last', b.last.nightly);
+}
+
+$('backup-pass-save').addEventListener('click', async () => {
+    const err = $('backup-pass-error');
+    err.hidden = true;
+    if ($('backup-pass').value !== $('backup-pass2').value) {
+        err.textContent = 'The two do not match.';
+        err.hidden = false;
+        return;
+    }
+    try {
+        await api('/api/backups/passphrase', { method: 'POST', body: { passphrase: $('backup-pass').value } });
+        $('backup-pass').value = '';
+        $('backup-pass2').value = '';
+        toast('Passphrase set. Keep it somewhere safe.');
+        await loadBackups();
+    } catch (e) {
+        err.textContent = e.message;
+        err.hidden = false;
+    }
+});
+
+async function startBackupRun(body, button) {
+    button.disabled = true;
+    try {
+        const r = await api('/api/backups/run', { method: 'POST', body });
+        toast('Backing up: it is in the Update Queue');
+        if (r.jobId) await waitForJob(r.jobId);
+    } catch (e) {
+        toast(e.message);
+    } finally {
+        await loadBackups().catch(() => {});
+    }
+}
+
+$('backup-drive-run').addEventListener('click', () => startBackupRun({ kind: 'drive', anchor: $('backup-drive').value }, $('backup-drive-run')));
+$('backup-nc-run').addEventListener('click', () => startBackupRun({ kind: 'nextcloud', user: $('backup-nc-user').value }, $('backup-nc-run')));
+$('backup-drives-refresh').addEventListener('click', () => loadBackups().catch((e) => toast(e.message)));
+
+async function saveNightly() {
+    const err = $('backup-nightly-error');
+    err.hidden = true;
+    try {
+        await api('/api/backups/nightly', {
+            method: 'PUT',
+            body: { enabled: $('backup-nightly').checked, anchor: $('backup-nightly-drive').value, tz: Intl.DateTimeFormat().resolvedOptions().timeZone },
+        });
+        toast($('backup-nightly').checked ? 'Nightly backups on, at 3 AM' : 'Nightly backups off');
+    } catch (e) {
+        $('backup-nightly').checked = !$('backup-nightly').checked;
+        err.textContent = e.message;
+        err.hidden = false;
+    }
+}
+$('backup-nightly').addEventListener('change', saveNightly);
+$('backup-nightly-drive').addEventListener('change', () => {
+    if ($('backup-nightly').checked) saveNightly();
+});

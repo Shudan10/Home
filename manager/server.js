@@ -20,6 +20,7 @@ import * as mullvad from './lib/mullvad.js';
 import * as lifecycle from './lib/lifecycle.js';
 import * as updates from './lib/updates.js';
 import * as vault from './lib/vault.js';
+import * as backups from './lib/backups.js';
 import { jobs, requestContext } from './lib/jobs.js';
 import {
     authConfigured,
@@ -1068,6 +1069,67 @@ route('POST', /^\/api\/apps\/nextcloud\/admin\/password$/, async (req, res) => {
  * everybody in the house, and sharing the panel's password to get at the dinner
  * list would hand them the Docker socket with it.
  */
+// ---------------------------------------------------------------- backups --
+
+/*
+ * Backups to a drive, to Nextcloud, or to a drive every night at 3 AM. See
+ * lib/backups.js; every run is a job in the Update Queue, one at a time.
+ */
+const backupRoute = (method, re, fn) =>
+    route(method, re, async (req, res, match, url) => {
+        try {
+            await fn(req, res, match, url);
+        } catch (err) {
+            if (err instanceof backups.BackupError) return fail(res, err.status, err.message);
+            throw err;
+        }
+    });
+
+function startBackup(where, kind, label, { nightly = false } = {}) {
+    return jobs.start(label, async (onLine) => {
+        try {
+            const r = await backups.run(where, onLine, { nightly });
+            backups.record(kind, { ok: true, changed: r.changed, where: r.target, anchor: where.anchor ?? null });
+        } catch (err) {
+            backups.record(kind, { ok: false, error: err.message });
+            throw err;
+        }
+    }, { key: 'backup' });
+}
+
+backupRoute('GET', /^\/api\/backups$/, async (req, res) => sendJson(res, 200, { ...backups.status(), sources: backups.sourceLabels() }));
+backupRoute('GET', /^\/api\/backups\/drives$/, async (req, res) => sendJson(res, 200, { drives: await backups.listDrives() }));
+backupRoute('GET', /^\/api\/backups\/nextcloud-users$/, async (req, res) => sendJson(res, 200, { users: await backups.nextcloudUsers() }));
+
+backupRoute('POST', /^\/api\/backups\/passphrase$/, async (req, res) => {
+    const body = await readBody(req);
+    backups.setPassphrase(body.passphrase);
+    log('backups        : passphrase set');
+    sendJson(res, 200, backups.status());
+});
+
+backupRoute('POST', /^\/api\/backups\/run$/, async (req, res) => {
+    const body = await readBody(req);
+    if (!backups.passphraseSet()) return fail(res, 409, 'Set a backup passphrase first.');
+    let job;
+    if (body.kind === 'nextcloud') {
+        const user = String(body.user ?? '');
+        backups.setNextcloudUser(user);
+        job = startBackup({ kind: 'nextcloud', user }, 'nextcloud', `Back up to Nextcloud (${user})`);
+    } else if (body.kind === 'drive') {
+        const anchor = String(body.anchor ?? '');
+        job = startBackup({ kind: 'drive', anchor }, 'drive', `Back up to ${anchor.split('/').pop() || 'a drive'}`);
+    } else {
+        return fail(res, 400, 'Back up to a drive or to Nextcloud.');
+    }
+    sendJson(res, 202, { ok: true, jobId: job.id });
+});
+
+backupRoute('PUT', /^\/api\/backups\/nightly$/, async (req, res) => {
+    const body = await readBody(req);
+    sendJson(res, 200, await backups.setNightly({ enabled: body.enabled === true, anchor: String(body.anchor ?? ''), tz: String(body.tz ?? '') }));
+});
+
 // --------------------------------------------------------- tunnel connector --
 
 /*
@@ -2299,6 +2361,11 @@ async function bootstrap() {
     mountwatch.watch(log, () => jobs.busy);
 
     updates.start(log);
+    // 3 AM where the family is, to the drive chosen for it.
+    backups.startNightly(log, (anchor) => {
+        log('nightly backup : starting');
+        startBackup({ kind: 'drive', anchor }, 'nightly', 'Nightly backup', { nightly: true });
+    });
 }
 
 bootstrap()
