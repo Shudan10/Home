@@ -115,7 +115,16 @@
         <input id="contact-search" type="search" placeholder="Search contacts" aria-label="Search contacts" autocomplete="off" enterkeyhint="search">
         <button class="primary" type="button" id="btn-add-contact">Add</button>
       </div>
-      <div class="book-filter" id="book-filter" role="radiogroup" aria-label="Address book"></div>
+      <div class="contacts-bar">
+        <div class="book-filter" id="book-filter" role="radiogroup" aria-label="Address book"></div>
+        <!-- In and out as .vcf files, the format every phone and contacts
+             service reads and writes. -->
+        <div class="contact-tools">
+          <button class="ghost mini" type="button" id="btn-import-contacts">Import</button>
+          <button class="ghost mini" type="button" id="btn-export-contacts">Export</button>
+          <input type="file" id="contact-import-file" accept=".vcf,text/vcard,text/x-vcard" hidden>
+        </div>
+      </div>
       <div class="panel-card contact-card">
         <div id="contact-list"></div>
       </div>
@@ -569,6 +578,30 @@
       <button class="ghost danger" id="ct-delete" type="button" hidden>Delete</button>
       <span class="spacer"></span>
       <button class="primary" type="submit">Save</button>
+    </div>
+  </form>
+</dialog>
+
+<!-- ---------------------------------------------------- contacts import -->
+<dialog id="import-dialog" aria-labelledby="import-heading">
+  <form class="sheet" id="import-form" method="dialog">
+    <div class="sheet-head">
+      <h3 id="import-heading">Import contacts</h3>
+      <button class="dialog-close" id="import-close" type="button" aria-label="Close">&times;</button>
+    </div>
+    <p id="import-summary"></p>
+    <fieldset class="who" id="import-book">
+      <legend>Into which address book</legend>
+    </fieldset>
+    <p class="hint">
+      Anyone already in that book, with the same name and number or email, is
+      left as they are. Photos come too.
+    </p>
+    <p class="error" id="import-error" hidden></p>
+    <div class="sheet-actions">
+      <span class="spacer"></span>
+      <button class="ghost" id="import-cancel" type="button">Cancel</button>
+      <button class="primary" id="import-go" type="submit">Import</button>
     </div>
   </form>
 </dialog>

@@ -269,14 +269,23 @@ function parseLine(line) {
 
 /** The vCards in `text`, each as its list of content lines. */
 export function parseCards(text) {
-    const lines = String(text)
+    const raw = String(text)
+        .replace(/^\uFEFF/, '')
         .replace(/\r?\n[ \t]/g, '')
-        .split(/\r?\n/)
-        .filter((l) => l.trim());
+        .split(/\r?\n/);
+    // vCard 2.1, which older Android phones and Outlook export, can break a
+    // quoted-printable value over lines with a trailing "=".
+    const lines = [];
+    for (const line of raw) {
+        const prev = lines.at(-1);
+        if (prev !== undefined && /QUOTED-PRINTABLE/i.test(prev.slice(0, prev.indexOf(':'))) && prev.endsWith('=')) {
+            lines[lines.length - 1] = prev.slice(0, -1) + line;
+        } else if (line.trim()) lines.push(line);
+    }
     const cards = [];
     let current = null;
     for (const line of lines) {
-        const p = parseLine(line);
+        const p = decodeQuotedPrintable(parseLine(line));
         if (p.name === 'BEGIN' && p.value.trim().toUpperCase() === 'VCARD') current = [];
         else if (p.name === 'END' && p.value.trim().toUpperCase() === 'VCARD') {
             if (current) cards.push(current);
@@ -284,6 +293,27 @@ export function parseCards(text) {
         } else if (current) current.push(p);
     }
     return cards;
+}
+
+/* A quoted-printable value, decoded as UTF-8, and its line rewritten without the encoding. */
+function decodeQuotedPrintable(p) {
+    if (!(p.params.ENCODING ?? []).some((e) => /^quoted-printable$/i.test(e))) return p;
+    const bytes = [];
+    const v = p.value;
+    for (let i = 0; i < v.length; i++) {
+        if (v[i] === '=' && /^[0-9A-Fa-f]{2}$/.test(v.slice(i + 1, i + 3))) {
+            bytes.push(parseInt(v.slice(i + 1, i + 3), 16));
+            i += 2;
+        } else bytes.push(...Buffer.from(v[i]));
+    }
+    const value = Buffer.from(bytes).toString('utf8');
+    const params = { ...p.params };
+    delete params.ENCODING;
+    delete params.CHARSET;
+    const head = `${p.group ? `${p.group}.` : ''}${p.name}${Object.entries(params)
+        .map(([k, vals]) => vals.map((x) => `;${k}=${x}`).join(''))
+        .join('')}`;
+    return { ...p, params, value, raw: `${head}:${value}` };
 }
 
 /* Undoes vCard escaping: \n, \, \; and \\. */
@@ -360,7 +390,11 @@ function photoOf(p) {
 export function contactFromPhone(text) {
     const cards = parseCards(text);
     if (cards.length !== 1) throw new Error('Send one contact at a time.');
-    const lines = cards[0];
+    return contactFromCard(cards[0], text);
+}
+
+/** One parsed card as contactFromPhone describes. `text` is kept whole for a group. */
+function contactFromCard(lines, text) {
     const get = (name) => lines.find((p) => p.name === name);
     const uid = get('UID')?.value.trim() || null;
     const kind = (get('X-ADDRESSBOOKSERVER-KIND') ?? get('KIND'))?.value.trim().toLowerCase();
@@ -467,4 +501,72 @@ export function contactFile(c, photo = null) {
     for (const raw of c.extra ?? []) lines.push(raw);
     lines.push('END:VCARD');
     return `${lines.map(fold).join('\r\n')}\r\n`;
+}
+
+// ------------------------------------------------------- import, export --
+
+/** Every contact in `list` as one .vcf file, photos and all: what the iPhone, iCloud and Google take in. */
+export function exportCards(list) {
+    return list.filter((c) => c.kind !== 'group').map((c) => contactFile(c, readPhoto(c))).join('');
+}
+
+const digits = (s) => String(s ?? '').replace(/\D/g, '');
+
+/* The same person already in the book: by the card's UID, or the same name with the same first number or email. */
+function alreadyThere(contact, uid, book, contacts) {
+    const name = displayName(contact).toLowerCase();
+    const phone = digits(contact.phones[0]?.value);
+    const email = contact.emails[0]?.value.toLowerCase() ?? '';
+    return contacts.some((c) => {
+        if (c.book !== book || c.kind === 'group') return false;
+        if (uid && contactUid(c) === uid) return true;
+        if (displayName(c).toLowerCase() !== name) return false;
+        const theirs = digits(c.phones[0]?.value);
+        const theirEmail = c.emails[0]?.value.toLowerCase() ?? '';
+        return (phone && phone === theirs) || (email && email === theirEmail) || (!phone && !email && !theirs && !theirEmail);
+    });
+}
+
+/**
+ * Contacts from a .vcf file, added to `book`. Ones already there are left as
+ * they are, and contact groups are not brought in. Returns the new list and
+ * how it went: { contacts, added, skipped, failed }.
+ */
+export function importCards(text, book, contacts) {
+    const out = [...contacts];
+    let added = 0;
+    let skipped = 0;
+    let failed = 0;
+    for (const lines of parseCards(text)) {
+        let parsed;
+        try {
+            parsed = contactFromCard(lines, '');
+        } catch {
+            failed++;
+            continue;
+        }
+        if (parsed.group) continue;
+        const { contact, errors } = normaliseContact({ ...parsed.input, book }, [book], null, out.length);
+        if (errors.length) {
+            failed++;
+            continue;
+        }
+        if (alreadyThere(contact, parsed.uid, book, out)) {
+            skipped++;
+            continue;
+        }
+        if (parsed.extra.length) contact.extra = parsed.extra;
+        // Its own UID, so the phone's copy and this one are not taken for the same card.
+        if (parsed.uid && !out.some((c) => contactUid(c) === parsed.uid)) contact.uid = parsed.uid;
+        if (parsed.photo) {
+            try {
+                contact.photo = writePhoto(contact.id, parsed.photo);
+            } catch {
+                // A photo the hub cannot keep is no reason to lose the contact.
+            }
+        }
+        out.push(contact);
+        added++;
+    }
+    return { contacts: out, added, skipped, failed };
 }

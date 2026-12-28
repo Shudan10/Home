@@ -54,6 +54,8 @@ import {
     books,
     displayName,
     EMAIL_LABELS,
+    exportCards,
+    importCards,
     loadContacts,
     MAX_PHOTO,
     normaliseContact,
@@ -685,6 +687,43 @@ route('GET', /^\/api\/contacts$/, async (req, res) => {
         books: books(loadMembers()),
         labels: { phones: PHONE_LABELS, emails: EMAIL_LABELS, addresses: ADDRESS_LABELS },
     });
+});
+
+/*
+ * Out and in as .vcf files, the format every phone and contacts service
+ * reads. Before the routes that take an id, so "export" is not taken for one.
+ */
+route('GET', /^\/api\/contacts\/export$/, async (req, res, match, url) => {
+    const book = url.searchParams.get('book') || 'all';
+    const list = loadContacts().filter((c) => book === 'all' || c.book === book);
+    const name = book === 'all' ? 'Family Hub contacts' : `${books(loadMembers()).find((b) => b.key === book)?.name ?? 'Family'} contacts`;
+    res.writeHead(200, {
+        'Content-Type': 'text/vcard; charset=utf-8',
+        'Content-Disposition': `attachment; filename="${name.replace(/[^\w .-]/g, '')}.vcf"`,
+        'Cache-Control': 'no-store',
+        'X-Content-Type-Options': 'nosniff',
+    });
+    res.end(exportCards(list));
+});
+
+const MAX_IMPORT = 40 * 1024 * 1024;
+
+route('POST', /^\/api\/contacts\/import$/, async (req, res, match, url) => {
+    const book = url.searchParams.get('book') || 'family';
+    if (!books(loadMembers()).some((b) => b.key === book)) throw new HttpError(400, 'That address book is not there any more.');
+    const chunks = [];
+    let size = 0;
+    for await (const chunk of req) {
+        size += chunk.length;
+        if (size > MAX_IMPORT) throw new HttpError(413, 'That file is too big to bring in at once.');
+        chunks.push(chunk);
+    }
+    const text = Buffer.concat(chunks).toString('utf8');
+    if (!/BEGIN:VCARD/i.test(text)) throw new HttpError(400, 'That is not a contacts (.vcf) file.');
+    const result = importCards(text, book, loadContacts());
+    if (result.added) saveContacts(result.contacts);
+    log('contacts imported', result.added, 'added,', result.skipped, 'already there,', result.failed, 'unreadable');
+    sendJson(res, 200, { added: result.added, skipped: result.skipped, failed: result.failed });
 });
 
 route('GET', /^\/api\/contacts\/([A-Za-z0-9_]+)$/, async (req, res, match) => {

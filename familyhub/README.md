@@ -57,6 +57,12 @@ installs keep their data; only the name on screen changed.
   the calendar and the Overview, with the age when the year is known, and
   tapping one opens the contact. Removing someone moves their contacts to the
   family's book.
+- **Import and export.** As a .vcf file, which the iPhone, iCloud, Google
+  Contacts and Outlook all read and write. Export saves the book on screen (or
+  all of them), photos included; opened on an iPhone it offers to add them.
+  Import adds a file's contacts to the book of your choice, leaving out anyone
+  already in it with the same name and number or email; older vCard 2.1 files,
+  as Android phones export, are read too.
 - **On your iPhone.** The hub is also a CalDAV server, so an iPhone can add it
   as a calendar account. Events and reminders are then in the phone's own
   apps, and adding, changing or ticking them there changes them here. See

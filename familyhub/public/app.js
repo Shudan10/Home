@@ -1763,6 +1763,8 @@ function renderContacts() {
     renderBookFilter();
     const q = $('contact-search').value.trim().toLowerCase();
     const list = state.contacts.filter((c) => (state.bookFilter === 'all' || c.book === state.bookFilter) && contactMatches(c, q));
+    // Nothing in the book to export.
+    $('btn-export-contacts').disabled = !state.contacts.some((c) => state.bookFilter === 'all' || c.book === state.bookFilter);
     const host = $('contact-list');
     if (!list.length) {
         const none = !state.contacts.length;
@@ -2052,6 +2054,92 @@ async function pickContactPhoto(file) {
         toast(ex.message);
     }
 }
+
+// --- in and out as .vcf files ---
+
+let importText = null;
+
+/* Whichever book is showing, or all of them: the file a phone or another service takes in. */
+function exportContacts() {
+    const book = state.bookFilter ?? 'all';
+    const a = el('a');
+    a.href = `/api/contacts/export?book=${encodeURIComponent(book)}`;
+    a.download = '';
+    document.body.append(a);
+    a.click();
+    a.remove();
+}
+
+async function chooseImportFile(file) {
+    if (!file) return;
+    try {
+        importText = await file.text();
+    } catch {
+        return toast('That file could not be read.');
+    }
+    const count = (importText.match(/BEGIN:VCARD/gi) ?? []).length;
+    if (!count) {
+        importText = null;
+        return toast('That is not a contacts (.vcf) file.');
+    }
+    if (!state.books) await loadContacts().catch(() => {});
+    $('import-summary').textContent = `${file.name} has ${count} ${count === 1 ? 'contact' : 'contacts'}.`;
+    $('import-error').hidden = true;
+    $('import-go').disabled = false;
+    const who = $('import-book');
+    who.querySelectorAll('label').forEach((n) => n.remove());
+    const current = state.bookFilter !== 'all' && bookByKey(state.bookFilter) ? state.bookFilter : 'family';
+    for (const b of state.books) {
+        const label = el('label', 'who-chip');
+        label.style.setProperty('--who', b.colour);
+        const input = el('input');
+        input.type = 'radio';
+        input.name = 'import-book';
+        input.value = b.key;
+        input.checked = b.key === current;
+        const member = b.member ? memberById(b.member) : null;
+        label.append(input, member ? avatar(member, 'avatar small') : anyoneAvatar('avatar small'), el('span', null, b.name));
+        who.append(label);
+    }
+    $('import-dialog').showModal();
+}
+
+async function runImport(e) {
+    e.preventDefault();
+    const book = $('import-book').querySelector('input:checked')?.value ?? 'family';
+    $('import-go').disabled = true;
+    $('import-error').hidden = true;
+    try {
+        const res = await fetch(`/api/contacts/import?book=${encodeURIComponent(book)}`, {
+            method: 'POST',
+            headers: { 'Content-Type': 'text/vcard; charset=utf-8' },
+            body: importText,
+        });
+        const data = await res.json().catch(() => ({}));
+        if (!res.ok) throw new Error(data.error || 'The import did not work.');
+        $('import-dialog').close();
+        importText = null;
+        const parts = [`Imported ${data.added}`];
+        if (data.skipped) parts.push(`${data.skipped} already there`);
+        if (data.failed) parts.push(`${data.failed} could not be read`);
+        toast(parts.join(', '));
+        await afterContactChange();
+    } catch (ex) {
+        $('import-error').textContent = ex.message;
+        $('import-error').hidden = false;
+        $('import-go').disabled = false;
+    }
+}
+
+$('btn-export-contacts').addEventListener('click', exportContacts);
+$('btn-import-contacts').addEventListener('click', () => $('contact-import-file').click());
+$('contact-import-file').addEventListener('change', (e) => {
+    chooseImportFile(e.target.files[0]);
+    e.target.value = '';
+});
+$('import-form').addEventListener('submit', runImport);
+$('import-close').addEventListener('click', () => $('import-dialog').close());
+$('import-cancel').addEventListener('click', () => $('import-dialog').close());
 
 $('btn-add-contact').addEventListener('click', () =>
     openContactEditor(null, { book: state.bookFilter === 'all' ? 'family' : state.bookFilter }),

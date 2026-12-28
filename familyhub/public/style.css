@@ -1657,7 +1657,9 @@ body::after {
 
 /* ------------------------------------------------------------- contacts -- */
 
-.book-filter { display: flex; flex-wrap: wrap; gap: 8px; margin-bottom: 14px; }
+.contacts-bar { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 12px; margin-bottom: 14px; }
+.book-filter { display: flex; flex-wrap: wrap; gap: 8px; }
+.contact-tools { display: flex; gap: 8px; margin-left: auto; }
 .book-filter .who-chip.is-active {
     border-color: var(--who);
     background: color-mix(in srgb, var(--who) 22%, transparent);
