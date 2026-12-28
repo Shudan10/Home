@@ -71,8 +71,8 @@ function notePanel(r) {
         id: r.latest.sha,
         head,
         detail,
-        tab: 'global',
-        subtab: 'global-updates',
+        tab: 'updates',
+        subtab: null,
         ...panelSource(),
     });
 }

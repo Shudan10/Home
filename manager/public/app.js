@@ -274,8 +274,8 @@ function selectTab(name) {
     $('page-title').textContent = title;
     markDock(name);
     // Read on arrival rather than polled: nothing on it changes by itself.
-    if (name === 'global') {
-        loadGlobal().catch(() => {});
+    if (name === 'global' || name === 'updates') loadGlobal().catch(() => {});
+    if (name === 'updates') {
         // Asked on arrival, but not on every visit: the hourly scan covers the
         // rest, and Check all is there for right now.
         buildAppUpdateRows();
@@ -4632,7 +4632,7 @@ function dismissUpdate(item) {
  */
 function openUpdate(item) {
     selectTab(item.tab);
-    document.querySelector(`[data-subtab="${item.subtab}"]`)?.click();
+    if (item.subtab) document.querySelector(`[data-subtab="${item.subtab}"]`)?.click();
     if (item.key === 'panel') {
         $('global-repo').value = item.repo;
         $('global-ref').value = item.ref;
@@ -4753,7 +4753,7 @@ if ('serviceWorker' in navigator) {
 // ------------------------------------------------------- update every app --
 
 /*
- * Global settings, Update the apps: every app's Check and Update in one list.
+ * Updates, Update the apps: every app's Check and Update in one list.
  *
  * Each row presses the app's own buttons, on its own Updates tab, and shows
  * what that tab shows -- copied across as it changes. So there is one check

@@ -177,6 +177,13 @@
         </button>
       </div>
       <div class="nav-row">
+        <button class="nav-item" data-tab="updates" title="Updates">
+          <span class="nav-dot"></span>
+          <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M20 11a8 8 0 10-2.3 5.7"/><path d="M20 4v7h-7"/></svg>
+          <span class="label">Updates</span>
+        </button>
+      </div>
+      <div class="nav-row">
         <button class="nav-item" data-tab="queue" title="Update Queue">
           <span class="nav-dot"></span>
           <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 6h11M4 12h11M4 18h7M18 14v6M15 17l3 3 3-3"/></svg>
@@ -1790,10 +1797,63 @@
       </div>
     </section>
 
+    <!-- Updates: the panel's own, and every app's, in one place. -->
+    <section id="tab-updates" class="tab">
+      <div class="grid">
+        <article class="card span2">
+          <h3>Update the control panel</h3>
+          <p class="muted">
+            This updates the panel itself and Family Hub, whose code comes with
+            it. It downloads the latest files, rebuilds the panel image and
+            restarts it, and rebuilds Family Hub if it is installed. Your
+            settings, your Cloudflare connection and app data are untouched,
+            and the other apps keep running throughout.
+          </p>
+          <dl class="kv">
+            <div><dt>Installed</dt><dd id="global-panel-version">–</dd></div>
+            <div><dt>Install directory</dt><dd id="global-stack-dir">–</dd></div>
+          </dl>
+          <label class="inline">Source
+            <input id="global-repo" value="Shudan10/Home" size="30">
+          </label>
+          <label class="inline">Branch or tag
+            <input id="global-ref" value="main" size="16">
+          </label>
+          <div class="row">
+            <button id="global-check-btn" class="ghost">Check for update</button>
+            <button id="global-update-btn" class="primary">Update the panel</button>
+          </div>
+          <p class="status-line" id="global-check-status"><span class="status-dot"></span><span class="status-body"><span class="status-head">Checked against GitHub every hour. Check for update asks right now.</span></span></p>
+          <p class="hint">
+            The panel goes offline for a minute or two while it rebuilds. This
+            page will say so and come back on its own.
+          </p>
+          <div id="global-update-result" class="verdict" hidden></div>
+        </article>
+
+        <!-- Every app's Check and Update in one place. The rows drive the
+             same buttons as each app's own Updates tab, so the two can
+             never say different things. -->
+        <article class="card span2">
+          <h3>Update the apps</h3>
+          <p class="muted">
+            Each app checked and updated from here, the same as its own
+            Updates tab. Updates line up in the Update Queue and run one at a
+            time; your data is kept, and an update that fails leaves the app
+            running as it was.
+          </p>
+          <div class="row">
+            <button type="button" id="apps-check-all" class="ghost">Check all apps</button>
+            <button type="button" id="apps-update-all" class="primary" disabled>Update all</button>
+          </div>
+          <div class="app-updates" id="app-updates"></div>
+        </article>
+      </div>
+    </section>
+
     <section id="tab-global" class="tab">
       <nav class="subnav" aria-label="Global settings">
-        <button class="subtab-btn active" data-subtab="global-updates">Updates</button>
-        <button class="subtab-btn" data-subtab="global-password">Password</button>
+        <button class="subtab-btn active" data-subtab="global-password">Password</button>
         <button class="subtab-btn" data-subtab="global-address">Panel address</button>
         <button class="subtab-btn" data-subtab="global-look">Appearance</button>
         <button class="subtab-btn" data-subtab="global-remove">Remove everything</button>
@@ -1826,60 +1886,7 @@
         </div>
       </div>
 
-      <div id="sub-global-updates" class="subtab active">
-        <div class="grid">
-          <article class="card span2">
-            <h3>Update the control panel</h3>
-            <p class="muted">
-              This updates the panel itself and Family Hub, whose code comes with
-              it. It downloads the latest files, rebuilds the panel image and
-              restarts it, and rebuilds Family Hub if it is installed. Your
-              settings, your Cloudflare connection and app data are untouched,
-              and the other apps keep running throughout.
-            </p>
-            <dl class="kv">
-              <div><dt>Installed</dt><dd id="global-panel-version">–</dd></div>
-              <div><dt>Install directory</dt><dd id="global-stack-dir">–</dd></div>
-            </dl>
-            <label class="inline">Source
-              <input id="global-repo" value="Shudan10/Home" size="30">
-            </label>
-            <label class="inline">Branch or tag
-              <input id="global-ref" value="main" size="16">
-            </label>
-            <div class="row">
-              <button id="global-check-btn" class="ghost">Check for update</button>
-              <button id="global-update-btn" class="primary">Update the panel</button>
-            </div>
-            <p class="status-line" id="global-check-status"><span class="status-dot"></span><span class="status-body"><span class="status-head">Checked against GitHub every hour. Check for update asks right now.</span></span></p>
-            <p class="hint">
-              The panel goes offline for a minute or two while it rebuilds. This
-              page will say so and come back on its own.
-            </p>
-            <div id="global-update-result" class="verdict" hidden></div>
-          </article>
-
-          <!-- Every app's Check and Update in one place. The rows drive the
-               same buttons as each app's own Updates tab, so the two can
-               never say different things. -->
-          <article class="card span2">
-            <h3>Update the apps</h3>
-            <p class="muted">
-              Each app checked and updated from here, the same as its own
-              Updates tab. Updates line up in the Update Queue and run one at a
-              time; your data is kept, and an update that fails leaves the app
-              running as it was.
-            </p>
-            <div class="row">
-              <button type="button" id="apps-check-all" class="ghost">Check all apps</button>
-              <button type="button" id="apps-update-all" class="primary" disabled>Update all</button>
-            </div>
-            <div class="app-updates" id="app-updates"></div>
-          </article>
-        </div>
-      </div>
-
-      <div id="sub-global-password" class="subtab">
+      <div id="sub-global-password" class="subtab active">
         <div class="grid">
           <article class="card span2" id="password-card">
             <h3>Admin password</h3>
