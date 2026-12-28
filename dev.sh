@@ -187,6 +187,22 @@ case "${1:-status}" in
         copy_stack_items
         rm -f "$OVERRIDE"
         dc build manager
+        # And the apps built from this repo, where installed, as the panel's
+        # own Update does -- so the install is left exactly as an Update would.
+        for pair in mealplan:mealplan aliases:aliases passwords:vault-proxy; do
+            profile="${pair%%:*}" service="${pair#*:}"
+            $DOCKER_SUDO docker container inspect "quickstart-home-$service" >/dev/null 2>&1 || continue
+            if ! dc --profile "$profile" build "$service"; then
+                warn "$service did not rebuild; it keeps the version it had."
+                continue
+            fi
+            # Running stays running on the new build; stopped stays stopped.
+            if [ "$($DOCKER_SUDO docker inspect -f '{{.State.Running}}' "quickstart-home-$service" 2>/dev/null)" = true ]; then
+                dc --profile "$profile" up -d --no-deps --no-build "$service" >/dev/null || warn "$service built, but did not restart on it."
+            else
+                dc --profile "$profile" create --no-build "$service" >/dev/null || warn "$service built, but its stopped container was not replaced."
+            fi
+        done
         dc up -d --force-recreate manager >/dev/null
         ok "Rebuilt from the current repo."
         ;;

@@ -55,8 +55,9 @@ while [ $# -gt 0 ]; do
 Usage: uninstall.sh [options]
 
   --dir <path>          Install directory (default: ~/.quickstart-home)
-  --keep-data           Keep the app data volumes (Nextcloud files, Jellyfin's library, Family Hub's calendar, chores and meals),
-                        plus .env and conf/ with the passwords they need
+  --keep-data           Keep the app data volumes (Nextcloud files, Jellyfin's library, Family Hub's calendar, chores and meals,
+                        the password vault, Email Aliases' settings), plus .env and conf/ with the passwords they need.
+                        Without it, all of that is deleted: download a backup of the password vault in the panel first.
   --keep-base-images    Keep node / alpine / cloudflared and the other pulled base images
   --yes, -y             Do not ask for confirmation
 USAGE
@@ -131,12 +132,52 @@ json_field() {
     grep -o "\"$1\"[[:space:]]*:[[:space:]]*\"[^\"]*\"" "$2" 2>/dev/null | head -n 1 | sed 's/.*"\([^"]*\)"$/\1/'
 }
 
+# Every container and named volume this stack makes. Keep in step with
+# STACK_CONTAINERS in manager/lib/dockerctl.js and CONTAINERS / VOLUMES in
+# manager/lib/selfservice.js. quickstart-home-proxy is the nginx container from
+# before the tunnel; the last three are the panel's own short-lived helpers.
+KNOWN_CONTAINERS="quickstart-home-manager quickstart-home-tunnel quickstart-home-mullvad
+quickstart-home-nextcloud quickstart-home-nextcloud-db quickstart-home-nextcloud-redis quickstart-home-nextcloud-imaginary
+quickstart-home-jellyfin quickstart-home-mealplan quickstart-home-aliases quickstart-home-vaultwarden quickstart-home-vault-proxy
+quickstart-home-proxy quickstart-home-panel-update quickstart-home-panel-restart quickstart-home-teardown"
+KNOWN_VOLUMES="quickstart-home-nextcloud-db-data quickstart-home-nextcloud-data
+quickstart-home-jellyfin-config quickstart-home-jellyfin-cache quickstart-home-mealplan-data
+quickstart-home-aliases-data quickstart-home-vaultwarden-data quickstart-home-vault-caddy-data
+quickstart-home-vault-caddy-config quickstart-home-mullvad-tailscale"
+
+# Anything else Docker has labelled as this stack's -- left by an app an older
+# version ran, and since dropped -- goes too. Named here before the question,
+# so nothing is removed without having been said.
+EXTRA_CONTAINERS=""
+EXTRA_VOLUMES=""
+if command -v docker >/dev/null 2>&1 && d info >/dev/null 2>&1; then
+    known=" $(echo $KNOWN_CONTAINERS) "
+    while read -r c; do
+        [ -n "$c" ] || continue
+        case "$known" in *" $c "*) ;; *) EXTRA_CONTAINERS="$EXTRA_CONTAINERS $c" ;; esac
+    done < <(d ps -a --filter label=com.docker.compose.project=quickstart-home --format '{{.Names}}' 2>/dev/null || true)
+    if [ "$KEEP_DATA" != "1" ]; then
+        known=" $(echo $KNOWN_VOLUMES) "
+        while read -r v; do
+            [ -n "$v" ] || continue
+            case "$known" in *" $v "*) ;; *) EXTRA_VOLUMES="$EXTRA_VOLUMES $v" ;; esac
+        done < <(d volume ls -q --filter label=com.docker.compose.project=quickstart-home 2>/dev/null || true)
+    fi
+fi
+
 printf '\n%sRemove Quick Start Home%s\n' "$B" "$R"
 printf '%s  directory %s%s\n' "$DIM" "$STACK_DIR" "$R"
 if [ "$KEEP_DATA" = "1" ]; then
     printf '%s  app data will be KEPT: the volumes, and .env and conf/ with their passwords%s\n\n' "$DIM" "$R"
 else
-    printf '%s  app data will be DELETED, including every file in Nextcloud%s\n\n' "$YLW" "$R"
+    printf '%s  app data will be DELETED: every file in Nextcloud, every account and password in the%s\n' "$YLW" "$R"
+    printf '%s  password vault, Family Hub, Email Aliases and Jellyfin. Back the vault up in the panel first.%s\n\n' "$YLW" "$R"
+fi
+if [ -n "$EXTRA_CONTAINERS$EXTRA_VOLUMES" ]; then
+    printf '%s  also left by an older version of this stack, and removed with it:%s\n' "$YLW" "$R"
+    for c in $EXTRA_CONTAINERS; do printf '    container %s\n' "$c"; done
+    for v in $EXTRA_VOLUMES; do printf '    volume    %s (its data)\n' "$v"; done
+    printf '\n'
 fi
 
 confirm "Proceed?" || { echo "Nothing was removed."; exit 0; }
@@ -241,13 +282,7 @@ if command -v docker >/dev/null 2>&1 && d info >/dev/null 2>&1; then
     # -v takes the container's anonymous volumes with it -- never a named
     # one, so this is safe with --keep-data. Redis used to get a fresh one on
     # every recreate, and nothing else would ever remove them.
-    for name in quickstart-home-manager quickstart-home-tunnel quickstart-home-mullvad \
-               quickstart-home-nextcloud quickstart-home-nextcloud-db \
-               quickstart-home-nextcloud-redis quickstart-home-nextcloud-imaginary \
-               quickstart-home-jellyfin quickstart-home-mealplan quickstart-home-aliases \
-               quickstart-home-vaultwarden quickstart-home-vault-proxy \
-               quickstart-home-proxy \
-               quickstart-home-panel-update quickstart-home-panel-restart quickstart-home-teardown; do
+    for name in $KNOWN_CONTAINERS; do
         d container inspect "$name" >/dev/null 2>&1 || continue
         if d rm -fv "$name" >/dev/null 2>&1; then ok "removed container $name"; else left "container $name"; fi
     done
@@ -271,7 +306,7 @@ if command -v docker >/dev/null 2>&1 && d info >/dev/null 2>&1; then
         # pinned), so an upgraded install is cleaned up too.
         # Keep in step with BASE_IMAGES in manager/lib/selfservice.js.
         for image in "cloudflare/cloudflared:$TUNNEL_TAG" tailscale/tailscale:v1.104 \
-                     node:22-alpine alpine:3.21 docker:29.9.3-cli \
+                     node:22-alpine node:22.23-alpine3.24 alpine:3.21 docker:29.9.3-cli \
                      mariadb:10.11 redis:7-alpine nextcloud/aio-imaginary:latest "nextcloud:$NEXTCLOUD_TAG" \
                      "jellyfin/jellyfin:$JELLYFIN_TAG" "vaultwarden/server:$VAULTWARDEN_TAG" \
                      caddy:2.11.9 caddy:2.11.9-builder \
@@ -291,10 +326,7 @@ if command -v docker >/dev/null 2>&1 && d info >/dev/null 2>&1; then
         # labelled as this project's -- so one added later is not missed here
         # the way Jellyfin's and Meal Plan's once were.
         # Keep in step with VOLUMES in manager/lib/selfservice.js.
-        volumes=" quickstart-home-nextcloud-db-data quickstart-home-nextcloud-data \
-quickstart-home-jellyfin-config quickstart-home-jellyfin-cache quickstart-home-mealplan-data \
-quickstart-home-aliases-data quickstart-home-vaultwarden-data quickstart-home-vault-caddy-data \
-quickstart-home-vault-caddy-config quickstart-home-mullvad-tailscale "
+        volumes=" $(echo $KNOWN_VOLUMES) "
         while read -r v; do
             [ -n "$v" ] || continue
             case "$volumes" in *" $v "*) ;; *) volumes="$volumes$v " ;; esac
@@ -344,33 +376,50 @@ remove_path() {
 # anything cannot be removed, those stay -- so that running this again, once
 # sudo works, still recognises the directory and finishes the job, rather than
 # refusing a half-emptied folder as "not an install".
+# What the installer puts there (CODE_ITEMS in install.sh), plus the old
+# proxy/ from before the tunnel. Only these are removed: anything else in the
+# folder was put there by somebody else, and is listed and left alone.
+INSTALL_ITEMS="manager nextcloud familyhub aliases vault uninstall.sh dev.sh README.md proxy"
+
 remove_install_dir() {
-    local before="${#LEFT[@]}" entry
-    shopt -s nullglob dotglob
-    for entry in "$STACK_DIR"/*; do
-        case "${entry##*/}" in
-            .env|docker-compose.yml) continue ;;
-            conf) [ "$KEEP_DATA" = "1" ] && continue ;;
-        esac
-        remove_path "$entry"
+    local before="${#LEFT[@]}" item entry
+    for item in $INSTALL_ITEMS; do
+        [ -e "$STACK_DIR/$item" ] || [ -L "$STACK_DIR/$item" ] || continue
+        remove_path "${STACK_DIR:?}/$item"
     done
-    shopt -u nullglob dotglob
+    if [ "$KEEP_DATA" != "1" ] && [ -e "$STACK_DIR/conf" ]; then remove_path "${STACK_DIR:?}/conf"; fi
     if [ "${#LEFT[@]}" -gt "$before" ]; then
         warn "Left .env and docker-compose.yml in $STACK_DIR, so running this again still finds the install."
         return 0
     fi
+    remove_path "${STACK_DIR:?}/docker-compose.yml"
     if [ "$KEEP_DATA" = "1" ]; then
-        remove_path "$STACK_DIR/docker-compose.yml"
         ok "kept $STACK_DIR/.env and $STACK_DIR/conf"
-    else
-        remove_path "${STACK_DIR:?}"
-        [ -e "$STACK_DIR" ] || ok "removed $STACK_DIR"
+        return 0
     fi
+    remove_path "${STACK_DIR:?}/.env"
+    local others=()
+    shopt -s nullglob dotglob
+    for entry in "$STACK_DIR"/*; do others+=("${entry##*/}"); done
+    shopt -u nullglob dotglob
+    if [ "${#others[@]}" -eq 0 ]; then
+        rmdir "$STACK_DIR" 2>/dev/null && ok "removed $STACK_DIR"
+    else
+        warn "Left in $STACK_DIR, as the installer did not put them there: ${others[*]}"
+    fi
+}
+
+# An install, not just any folder with a compose file in it: its compose
+# project is quickstart-home, or (after --keep-data) its .env is ours.
+looks_like_install() {
+    grep -qs '^name:[[:space:]]*quickstart-home[[:space:]]*$' "$STACK_DIR/docker-compose.yml" && return 0
+    [ ! -e "$STACK_DIR/docker-compose.yml" ] && grep -qs '^\(STACK_DIR\|GUI_PORT\)=' "$STACK_DIR/.env" && return 0
+    return 1
 }
 
 if [ -d "$STACK_DIR" ]; then
     # Refuse to delete anything that is not recognisably our install directory.
-    if [ -f "$STACK_DIR/docker-compose.yml" ] || [ -f "$STACK_DIR/.env" ]; then
+    if looks_like_install; then
         if [ "$KEEP_DATA" = "1" ]; then
             say "Removing the install directory's code, keeping .env and conf/"
         else

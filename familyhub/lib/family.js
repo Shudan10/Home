@@ -50,6 +50,10 @@ export function normaliseMember(input, members, existing = null) {
     const name = String(input.name ?? '').trim();
     if (!name) errors.push('Give them a name.');
     if (name.length > 40) errors.push('That name is too long.');
+    // A name goes on the end of an event's title for the phones, as "Swim
+    // (Emma)" or "(Mom, Dad)", and is read back from there: a comma or a
+    // bracket in it would not read back as the one person.
+    if (/[,()]/.test(name)) errors.push('A name cannot have a comma or brackets in it.');
     if (!existing && members.length >= MAX_MEMBERS) errors.push(`A household here tops out at ${MAX_MEMBERS} people.`);
 
     const others = members.filter((m) => m.id !== existing?.id);

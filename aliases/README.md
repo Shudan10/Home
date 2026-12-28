@@ -35,7 +35,10 @@ On a phone, open it and use Add to Home Screen.
 - **Limits** are Cloudflare's: 200 aliases on a domain, 200 inboxes on an
   account, 25 MiB a message.
 - **Inboxes** are kept in your Cloudflare account and shared by all its
-  domains. One can only be removed while nothing on the domain forwards to it.
+  domains. One can only be removed while nothing forwards to it — on any domain
+  in the account the token can see, catch-alls included.
+- **The subdomain is fixed while it has aliases.** Moving to another one would
+  leave them forwarding but out of reach, so they have to be deleted first.
 
 ## Data
 

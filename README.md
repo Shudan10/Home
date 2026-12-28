@@ -58,7 +58,8 @@ master password, with a shared Family organisation for the passwords the house
 shares. **Home only**: it lives at a name like `vault.yourdomain.com` that
 points at this machine's address on the home network, so it works at home and
 over your router's VPN, and from the internet leads nowhere — it is never put
-on the tunnel. It still has a real HTTPS certificate (the Bitwarden apps
+on the tunnel, not even as "something else on your network", and Caddy drops
+any connection that does not come from a home address. It still has a real HTTPS certificate (the Bitwarden apps
 insist), which Caddy gets from Let's Encrypt by proving the name through
 Cloudflare DNS, with a token that can edit DNS and nothing else. The panel
 makes the name's record, switches new accounts off once the family is in, and

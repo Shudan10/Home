@@ -383,6 +383,10 @@ export function taskFile(task) {
         let rule = `RRULE:FREQ=${freq}`;
         if (task.every > 1) rule += `;INTERVAL=${task.every}`;
         if (task.repeat === 'weekly') rule += `;BYDAY=${task.days.map((d) => WEEKDAYS[d]).join(',')}`;
+        // The hub's weeks start on Sunday. The standard's start on Monday
+        // unless the rule says otherwise, and with every-other-week on more
+        // than one day that moves which week a Sunday belongs to -- so it says.
+        if (task.repeat === 'weekly' && task.every > 1) rule += ';WKST=SU';
         if (task.until) rule += `;UNTIL=${task.time ? `${day(task.until)}T235959` : day(task.until)}`;
         lines.push(rule);
     }

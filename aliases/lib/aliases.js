@@ -80,6 +80,16 @@ export async function setDomain({ zoneId, subdomain }) {
     const sub = String(subdomain ?? '').trim().toLowerCase();
     if (!LABEL.test(sub)) throw new AliasError('The subdomain is letters, numbers and dashes, like "hide".');
     const domain = `${sub}.${zone.name}`;
+    // Moving to another (sub)domain would leave every alias on the old one
+    // forwarding mail, but out of this app's reach: it only manages its own
+    // domain's. So the old ones have to go first.
+    if (c.domain && c.domain !== domain && c.zoneId) {
+        const rules = await cf.listRules(c.token, c.zoneId).catch(() => []);
+        const left = rules.filter((r) => String(r.name ?? '').startsWith(PREFIX) && ruleAddress(r)?.endsWith(`@${c.domain}`));
+        if (left.length) {
+            throw new AliasError(`There ${left.length === 1 ? 'is 1 alias' : `are ${left.length} aliases`} on @${c.domain}. Delete ${left.length === 1 ? 'it' : 'them'} before moving to another domain.`, 409);
+        }
+    }
     try {
         await cf.enableRouting(c.token, zone.id, domain);
     } catch (err) {
@@ -135,9 +145,15 @@ export async function overview() {
             createdAt: mine.createdAt ?? null,
         };
     });
-    const list = aliases.map(({ address, label, note, createdAt }) => ({ address, label, note, createdAt }));
-    if (JSON.stringify(list) !== JSON.stringify(kept.map(({ address, label, note, createdAt }) => ({ address, label, note, createdAt: createdAt ?? null })))) {
-        saveAliases(list);
+    /*
+     * Aliases found in Cloudflare that are not on the list here are taken in.
+     * Nothing is taken off the list here, though: a request that read the
+     * rules a moment before another device created an alias would otherwise
+     * drop the new one's note. Only remove() takes an alias off.
+     */
+    const missing = aliases.filter((a) => !byAddress.has(a.address));
+    if (missing.length) {
+        saveAliases([...loadAliases(), ...missing.map(({ address, label, note, createdAt }) => ({ address, label, note, createdAt }))]);
     }
     const names = loadInboxNames();
     const inboxes = addresses.map((a) => ({
@@ -164,7 +180,8 @@ export function suggest(taken = new Set()) {
     throw new AliasError('Could not think of a free address. Try again.', 500);
 }
 
-const LOCAL = /^[a-z0-9]([a-z0-9._-]{0,62}[a-z0-9])?$/;
+/* Letters, numbers, dashes and underscores, in words joined by single dots: quiet.river42. */
+const LOCAL = /^(?=.{1,64}$)[a-z0-9]([a-z0-9_-]*[a-z0-9])?(\.[a-z0-9]([a-z0-9_-]*[a-z0-9])?)*$/;
 
 async function inboxFor(c, email) {
     const inboxes = await cf.listAddresses(c.token, c.accountId);
@@ -177,7 +194,18 @@ async function inboxFor(c, email) {
 const cleanLabel = (v) => String(v ?? '').replace(/\s+/g, ' ').trim().slice(0, 80);
 const cleanNote = (v) => String(v ?? '').replace(/\r\n?/g, '\n').trim().slice(0, 1000);
 
-export async function create({ address, label, note, inbox }) {
+/*
+ * One at a time: two taps on Create, or two phones at once, both passed the
+ * "already exists" check before either rule was made.
+ */
+let creating = Promise.resolve();
+export function create(input) {
+    const run = creating.then(() => createOne(input));
+    creating = run.catch(() => {});
+    return run;
+}
+
+async function createOne({ address, label, note, inbox }) {
     const c = configured();
     const { aliases } = await overview();
     if (aliases.length >= MAX_ALIASES) throw new AliasError(`Cloudflare allows ${MAX_ALIASES} aliases on a domain, and they are all in use.`);
@@ -262,9 +290,27 @@ export async function removeInbox(email) {
     const { inboxes } = await overview();
     const inbox = inboxes.find((i) => i.email.toLowerCase() === String(email).toLowerCase());
     if (!inbox) throw new AliasError('That inbox is not there any more.', 404);
-    const rules = await cf.listRules(c.token, c.zoneId);
-    const using = rules.filter((r) => String(ruleInbox(r)).toLowerCase() === inbox.email.toLowerCase());
-    if (using.length) throw new AliasError(`${using.length} ${using.length === 1 ? 'alias forwards' : 'aliases forward'} to it. Move or delete ${using.length === 1 ? 'it' : 'them'} first.`);
+    // Inboxes belong to the whole account, so every domain in it is asked --
+    // its rules and its catch-all -- and every address a rule forwards to.
+    const want = inbox.email.toLowerCase();
+    const forwardsTo = (r) => (r?.actions ?? []).some((x) => x.type === 'forward' && (x.value ?? []).some((v) => String(v).toLowerCase() === want));
+    const zones = (c.zones ?? []).filter((z) => !z.accountId || z.accountId === c.accountId);
+    let using = 0;
+    const unread = [];
+    for (const zone of zones.length ? zones : [{ id: c.zoneId, name: c.zoneName }]) {
+        try {
+            const rules = await cf.listRules(c.token, zone.id);
+            using += rules.filter(forwardsTo).length;
+            const catchAll = await cf.catchAll(c.token, zone.id).catch(() => null);
+            if (catchAll?.enabled !== false && forwardsTo(catchAll)) using += 1;
+        } catch (err) {
+            // A domain that does not use Email Routing has no rules to find;
+            // one that could not be read at all is a reason to stop.
+            if (/permission|reach|token/i.test(err.message)) unread.push(zone.name);
+        }
+    }
+    if (using) throw new AliasError(`${using} ${using === 1 ? 'rule forwards' : 'rules forward'} to it. Move or delete ${using === 1 ? 'it' : 'them'} first.`);
+    if (unread.length) throw new AliasError(`Could not check whether ${unread.join(', ')} forward${unread.length === 1 ? 's' : ''} to it, so it was left in place.`, 409);
     await cf.deleteAddress(c.token, c.accountId, inbox.id);
     renameInbox(inbox.email, '');
 }

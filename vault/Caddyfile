@@ -9,6 +9,14 @@
 }
 
 {$VAULT_HOSTNAME} {
+	# Home only, whatever reaches the port. The name points at a home address,
+	# but its certificate is in public logs, so anyone could try it at this
+	# machine's internet address, through a port the router forwards or over
+	# IPv6. Connections from outside the private ranges -- the home network,
+	# the router's VPN, Docker's own -- are dropped without an answer.
+	@outside not remote_ip private_ranges
+	abort @outside
+
 	tls {
 		dns cloudflare {env.CLOUDFLARE_API_TOKEN}
 		# Asked of Cloudflare's own resolvers, so a home router's DNS is not

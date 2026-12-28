@@ -1,4 +1,5 @@
 import { compose, docker, containerState } from './dockerctl.js';
+import { waitForBackup } from './vault.js';
 
 /**
  * Install, start, stop, uninstall -- for everything in the stack that is a
@@ -100,7 +101,8 @@ export const UNITS = {
     },
 };
 
-export const unitFor = (key) => UNITS[key] ?? null;
+// Own keys only: "constructor" matches the route's [a-z-]+ and is on every object.
+export const unitFor = (key) => (Object.hasOwn(UNITS, key) ? UNITS[key] : null);
 
 /**
  * Every `up` here names every container the service owns, so compose has
@@ -142,6 +144,7 @@ export async function statusAll() {
  * things, and it is now the only thing that does.
  */
 export async function install(key, onLine = () => {}) {
+    if (key === 'passwords') await waitForBackup(onLine);
     const unit = unitFor(key);
     if (!unit) throw new Error(`No such service: ${key}`);
 
@@ -166,6 +169,8 @@ export async function install(key, onLine = () => {}) {
  * container, its volumes and its image, and starting it again is immediate.
  */
 export async function setRunning(key, running, onLine = () => {}) {
+    // Never under a backup's feet: it stops and starts the vault itself.
+    if (key === 'passwords') await waitForBackup(onLine);
     const unit = unitFor(key);
     if (!unit) throw new Error(`No such service: ${key}`);
 
@@ -192,6 +197,7 @@ export async function setRunning(key, running, onLine = () => {}) {
  * volumes are the difference.
  */
 export async function uninstall(key, { keepData = false, onLine = () => {} } = {}) {
+    if (key === 'passwords') await waitForBackup(onLine);
     const unit = unitFor(key);
     if (!unit) throw new Error(`No such service: ${key}`);
 

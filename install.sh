@@ -68,6 +68,14 @@ done
 
 # ------------------------------------------------------------------ output --
 
+# Absolute from here on: it is written into .env and becomes the panel's bind
+# mount, and Docker reads a relative path there as a volume name.
+case "$STACK_DIR" in
+    /*) ;;
+    *) STACK_DIR="$(pwd -P)/${STACK_DIR#./}" ;;
+esac
+STACK_DIR="${STACK_DIR%/}"
+
 if [ -t 1 ]; then
     B=$'\033[1m'; DIM=$'\033[2m'; RED=$'\033[31m'; GRN=$'\033[32m'; YLW=$'\033[33m'; CYN=$'\033[36m'; R=$'\033[0m'
 else
@@ -417,7 +425,12 @@ fetch_stack() {
     local src_dir="" tmp stack_sha=""
     # Running from a checkout? Use the files next to this script.
     if [ -n "${BASH_SOURCE[0]:-}" ] && [ -f "$(dirname "${BASH_SOURCE[0]}")/docker-compose.yml" ]; then
-        src_dir="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
+        src_dir="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd -P)"
+        # Installing into the checkout itself would start by deleting the
+        # files it was about to copy.
+        if [ -d "$STACK_DIR" ] && [ "$(cd "$STACK_DIR" && pwd -P)" = "$src_dir" ]; then
+            die "--dir points at this checkout. Install somewhere else, like the default ~/.quickstart-home."
+        fi
         say "Using the stack files next to this script ($src_dir)"
     else
         tmp="$(mktemp -d)"

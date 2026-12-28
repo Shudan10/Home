@@ -284,7 +284,13 @@ function savePlace() {
 
 /** The view the address names, with whatever else was kept for it. Null for none. */
 function restorePlace() {
-    const name = decodeURIComponent(location.hash.slice(1));
+    // A mistyped address (a stray "%") is no place to restore, not a failure.
+    let name = '';
+    try {
+        name = decodeURIComponent(location.hash.slice(1));
+    } catch {
+        return null;
+    }
     const view = Object.keys(VIEW_HASH).find((v) => VIEW_HASH[v] && VIEW_HASH[v] === name);
     if (!view) return null;
     let kept = null;

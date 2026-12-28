@@ -306,7 +306,10 @@ function decodeQuotedPrintable(p) {
             i += 2;
         } else bytes.push(...Buffer.from(v[i]));
     }
-    const value = Buffer.from(bytes).toString('utf8');
+    // Line breaks in a vCard 2.1 value are written =0D=0A. Decoded, they go
+    // back in as vCard's own \n, so the line can never become two lines --
+    // here, or in a card written out later with this line kept in it.
+    const value = Buffer.from(bytes).toString('utf8').replace(/\r\n|\r|\n/g, '\\n');
     const params = { ...p.params };
     delete params.ENCODING;
     delete params.CHARSET;

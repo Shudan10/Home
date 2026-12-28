@@ -522,10 +522,11 @@ export function validateAppsConfig(input, { lockedAdminUser = null } = {}) {
         cfg.mealplan.publish.web && pport === Number(cfg.mealplan.hostPort) ? 'Family Hub' : null,
         cfg.aliases.publish.web && pport === Number(cfg.aliases.hostPort) ? 'Email Aliases' : null,
     ].find(Boolean);
-    // 443 is allowed though it is below 1024: it is the one that gives the
-    // vault an address with no port, and Docker publishes it as root.
-    if (!Number.isInteger(pport) || (pport !== 443 && (pport < 1024 || pport > 65535))) {
-        errors.push('The Passwords port must be 443, or between 1024 and 65535.');
+    // 443 only. Vaultwarden's DOMAIN is https://<name> with no port, and its
+    // attachment links and passkeys are built from it, so on any other port
+    // they would point at the wrong place.
+    if (pport !== 443) {
+        errors.push('Passwords is served on port 443.');
     } else if (pclash) {
         errors.push(`Port ${pport} is where ${pclash} is published, so Passwords cannot take it too.`);
     } else if (ptaken) {

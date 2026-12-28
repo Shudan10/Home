@@ -1,5 +1,6 @@
 import crypto from 'node:crypto';
 import net from 'node:net';
+import os from 'node:os';
 import { promisify } from 'node:util';
 
 /*
@@ -171,9 +172,31 @@ export const isPrivateAddress = (addr) => {
     return false;
 };
 
+/*
+ * Whether a connection comes from another container on this app's own Docker
+ * network (the tunnel, Tailscale serve) or from this container itself: the
+ * only places a forwarding header can be believed. A phone on the home Wi-Fi
+ * is private too, but it reaches the published port directly, and could put
+ * a new made-up address in the header on every attempt.
+ */
+function fromStackNetwork(peer) {
+    if (peer === '127.0.0.1' || peer === '::1') return true;
+    if (!net.isIPv4(peer)) return false;
+    const toInt = (ip) => ip.split('.').reduce((n, o) => (n << 8) + Number(o), 0) >>> 0;
+    const p = toInt(peer);
+    for (const list of Object.values(os.networkInterfaces())) {
+        for (const a of list ?? []) {
+            if (a.family !== 'IPv4' || a.internal || !a.netmask) continue;
+            const mask = toInt(a.netmask);
+            if ((toInt(a.address) & mask) === (p & mask)) return true;
+        }
+    }
+    return false;
+}
+
 export function clientAddress(req) {
     const peer = String(req.socket?.remoteAddress || '').replace(/^::ffff:/i, '');
-    if (!isPrivateAddress(peer)) return peer || 'unknown';
+    if (!isPrivateAddress(peer) || !fromStackNetwork(peer)) return peer || 'unknown';
     const cf = String(req.headers['cf-connecting-ip'] || '').trim();
     if (net.isIP(cf)) return cf;
     const hops = String(req.headers['x-forwarded-for'] || '')
@@ -202,14 +225,26 @@ const LOGIN_MAX_PER_CLIENT = 5;
 const LOGIN_MAX_OVERALL = 50;
 const LOGIN_MAX_TRACKED = 10_000;
 
-const failures = new Map(); // client -> [timestamp, ...]
-let overall = []; // every failure, for the overall cap
+/*
+ * Kept in buckets: the sign-in page's, and the calendar and contacts
+ * accounts' ("dav"). A phone still holding an old password fails on every
+ * sync, and in one shared bucket that locked the whole house out of the
+ * website too.
+ */
+const buckets = new Map(); // bucket -> { failures: Map(client -> [t, ...]), overall: [t, ...] }
+const bucketOf = (name) => {
+    if (!buckets.has(name)) buckets.set(name, { failures: new Map(), overall: [] });
+    return buckets.get(name);
+};
 
 const recent = (list, now) => list.filter((t) => now - t < LOGIN_WINDOW_MS);
 
 /** Milliseconds until this client may try again, or 0 if it may now. */
-export function loginRetryAfter(client, now = Date.now()) {
-    overall = recent(overall, now);
+export function loginRetryAfter(client, now = Date.now(), bucket = 'web') {
+    const b = bucketOf(bucket);
+    const failures = b.failures;
+    b.overall = recent(b.overall, now);
+    const overall = b.overall;
     if (overall.length >= LOGIN_MAX_OVERALL) return LOGIN_WINDOW_MS - (now - overall[0]);
     const mine = recent(failures.get(client) ?? [], now);
     if (mine.length) failures.set(client, mine);
@@ -224,7 +259,9 @@ export function loginRetryAfter(client, now = Date.now()) {
  * a gap the width of the check: fifty guesses sent at once all passed the
  * limiter before the first of them had failed.
  */
-export function noteLoginAttempt(client, now = Date.now()) {
+export function noteLoginAttempt(client, now = Date.now(), bucket = 'web') {
+    const b = bucketOf(bucket);
+    const failures = b.failures;
     // A flood of made-up addresses must not grow this without end. Expired
     // entries go first; if that is not enough, the oldest ones do.
     if (failures.size >= LOGIN_MAX_TRACKED) {
@@ -235,15 +272,16 @@ export function noteLoginAttempt(client, now = Date.now()) {
         }
     }
     failures.set(client, [...recent(failures.get(client) ?? [], now), now]);
-    overall.push(now);
+    b.overall.push(now);
     return now;
 }
 
 /** The right password: this client starts clean, and its attempt is uncounted. */
-export function noteLoginSuccess(client, attempt) {
-    failures.delete(client);
-    const idx = overall.indexOf(attempt);
-    if (idx >= 0) overall.splice(idx, 1);
+export function noteLoginSuccess(client, attempt, bucket = 'web') {
+    const b = bucketOf(bucket);
+    b.failures.delete(client);
+    const idx = b.overall.indexOf(attempt);
+    if (idx >= 0) b.overall.splice(idx, 1);
 }
 
 export const isAuthenticated = (req) => validateSession(parseCookies(req.headers.cookie || '')[COOKIE_NAME]);

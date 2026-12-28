@@ -342,7 +342,14 @@ function rememberPlace() {
 
 /** Opens the page and sub-tab named in the address, if they still exist. */
 function restorePlace() {
-    const [tab, sub] = decodeURIComponent(location.hash.slice(1)).split('/');
+    // A mistyped address (a stray "%") is no place to go back to, not a failure.
+    let place = '';
+    try {
+        place = decodeURIComponent(location.hash.slice(1));
+    } catch {
+        return;
+    }
+    const [tab, sub] = place.split('/');
     if (!tab || !document.getElementById(`tab-${tab}`)) return;
     selectTab(tab);
     // Clicked rather than selected, so a sub-tab that loads on arrival does.
@@ -2062,9 +2069,9 @@ for (const name of APP_KEYS) {
      * a second Apply pressed while that restart runs queued a second one
      * behind it, which for Nextcloud is minutes of the same work twice.
      */
-    // Passwords has no settings form: its address is set on its Setup tab.
-    if (!$(`${name}-save`)) continue;
-    $(`${name}-save`).addEventListener('click', async () => {
+    // Passwords has no settings form (its address is set on its Setup tab),
+    // so it has no Apply button -- but it does have Update, below.
+    $(`${name}-save`)?.addEventListener('click', async () => {
         const id = `${name}-save`;
         if (isHeld(id)) return;
         const err = $(`${name}-error`);
@@ -4471,6 +4478,20 @@ async function resumeUpdateScreen() {
 // every service, all of their data and the panel itself in one go.
 const TEARDOWN_PHRASE = 'DELETE EVERYTHING';
 
+/* What an older version left that this takes too, named before the button is pressed. */
+async function loadTeardownExtras() {
+    const li = $('global-teardown-extras');
+    try {
+        const { containers, volumes } = await api('/api/system/leftovers');
+        const names = [...containers.map((c) => `container ${c}`), ...volumes.map((v) => `volume ${v} (its data)`)];
+        li.hidden = !names.length;
+        li.textContent = names.length ? `Also left by an older version of this stack, and removed with it: ${names.join(', ')}.` : '';
+    } catch {
+        li.hidden = true;
+    }
+}
+document.querySelector('[data-subtab="global-remove"]')?.addEventListener('click', () => loadTeardownExtras());
+
 $('global-teardown-confirm').addEventListener('input', (event) => {
     $('global-teardown-btn').disabled = event.target.value.trim() !== TEARDOWN_PHRASE;
 });
@@ -4831,6 +4852,13 @@ renderThemes();
  * itself is used through the Bitwarden apps, not here.
  */
 let vaultState = null;
+// Set while the address form has changes not yet saved, so a reload of the
+// page's data -- which happens after every job -- does not put them back.
+let vaultFormDirty = false;
+for (const id of ['passwords-zone', 'passwords-name', 'passwords-ip']) {
+    $(id).addEventListener('input', () => (vaultFormDirty = true));
+    $(id).addEventListener('change', () => (vaultFormDirty = true));
+}
 
 function showVaultError(id, message) {
     const err = $(id);
@@ -4848,11 +4876,13 @@ async function loadPasswords() {
     tokenNote.textContent = v.tokenSet ? 'A token is connected. Paste a new one to replace it.' : 'No token yet.';
 
     $('passwords-address-card').hidden = !v.tokenSet;
-    const zone = $('passwords-zone');
-    zone.replaceChildren(...v.zones.map((z) => Object.assign(document.createElement('option'), { value: z.id, textContent: z.name })));
-    if (v.zoneId) zone.value = v.zoneId;
-    if (v.hostname && document.activeElement !== $('passwords-name')) $('passwords-name').value = v.hostname.split('.')[0];
-    if (document.activeElement !== $('passwords-ip')) $('passwords-ip').value = v.lanIp ?? v.suggestedIp ?? '';
+    if (!vaultFormDirty) {
+        const zone = $('passwords-zone');
+        zone.replaceChildren(...v.zones.map((z) => Object.assign(document.createElement('option'), { value: z.id, textContent: z.name })));
+        if (v.zoneId) zone.value = v.zoneId;
+        if (v.hostname) $('passwords-name').value = v.hostname.split('.')[0];
+        $('passwords-ip').value = v.lanIp ?? v.suggestedIp ?? '';
+    }
     $('passwords-disconnect').hidden = !v.hostname;
     previewVaultAddress();
 
@@ -4876,6 +4906,15 @@ async function loadPasswords() {
             : v.cert.error;
     }
 
+    // A reminder where it is seen, not only on the Accounts tab: while this is
+    // on, anyone on the home Wi-Fi can make an account.
+    const running = appsState?.apps?.passwords?.container?.running;
+    const notice = $('passwords-notice');
+    if (running && v.signups && notice.hidden) {
+        notice.hidden = false;
+        notice.className = 'verdict';
+        notice.textContent = 'New accounts are allowed, so anyone on your home network can make one. Once the family has theirs, switch them off on the Accounts tab.';
+    }
     $('passwords-signups').checked = v.signups;
     $('passwords-signups-note').textContent = v.signups
         ? 'On: anyone who can reach the vault can make an account. Switch it off once the family is in.'
@@ -4894,9 +4933,10 @@ $('passwords-name').addEventListener('input', previewVaultAddress);
 $('passwords-token-save').addEventListener('click', async () => {
     showVaultError('passwords-token-error', '');
     try {
-        await api('/api/passwords/token', { method: 'POST', body: { token: $('passwords-token').value } });
+        const r = await api('/api/passwords/token', { method: 'POST', body: { token: $('passwords-token').value } });
         $('passwords-token').value = '';
-        toast('Token connected');
+        toast(r.hostname ? 'Token connected' : 'Token connected. Set the vault’s address below.');
+        vaultFormDirty = false;
         await loadPasswords();
     } catch (e) {
         showVaultError('passwords-token-error', e.message);
@@ -4913,6 +4953,7 @@ $('passwords-address-save').addEventListener('click', async () => {
             body: { zoneId: $('passwords-zone').value, name: $('passwords-name').value, lanIp: $('passwords-ip').value },
         });
         toast(r.jobId ? 'Address saved. The vault is restarting on it.' : 'Address saved.');
+        vaultFormDirty = false;
         await loadPasswords();
         loadApps().catch(() => {});
     } catch (e) {
@@ -4956,12 +4997,34 @@ $('passwords-signups').addEventListener('change', async (event) => {
     }
 });
 
-$('passwords-backup').addEventListener('click', () => {
-    const a = document.createElement('a');
-    a.href = '/api/passwords/backup';
-    a.download = '';
-    document.body.append(a);
-    a.click();
-    a.remove();
+/*
+ * Fetched rather than followed as a link, so a backup that did not happen --
+ * not installed, one already running -- says so instead of saving its error
+ * as the file. Only a complete download is saved.
+ */
+$('passwords-backup').addEventListener('click', async () => {
+    const button = $('passwords-backup');
+    button.disabled = true;
     toast('Backing up: the vault pauses for a few seconds');
+    try {
+        const res = await fetch('/api/passwords/backup', { method: 'POST' });
+        if (!res.ok) {
+            const data = await res.json().catch(() => ({}));
+            throw new Error(data.error || `The backup failed (${res.status}).`);
+        }
+        const blob = await res.blob();
+        const name = /filename="([^"]+)"/.exec(res.headers.get('Content-Disposition') ?? '')?.[1] ?? 'vault-backup.tar.gz';
+        const a = document.createElement('a');
+        a.href = URL.createObjectURL(blob);
+        a.download = name;
+        document.body.append(a);
+        a.click();
+        a.remove();
+        setTimeout(() => URL.revokeObjectURL(a.href), 60_000);
+        toast(`Saved ${name}. Keep it somewhere private.`);
+    } catch (e) {
+        toast(e.message || 'The backup did not finish, so nothing was saved.');
+    } finally {
+        button.disabled = false;
+    }
 });

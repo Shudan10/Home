@@ -1,8 +1,10 @@
 import crypto from 'node:crypto';
+import dns from 'node:dns';
 import * as cf from './cloudflare.js';
 import * as dockerctl from './dockerctl.js';
 import { APPS, loadAppsConfig } from './apps.js';
 import { authConfigured } from './auth.js';
+import { lanAddress } from './host.js';
 import { DEFAULT_MANAGER_CONFIG, loadManagerConfig, readEnvFile, saveManagerConfig, updateEnvFile } from './store.js';
 
 /*
@@ -119,7 +121,72 @@ export function isPanelOrigin(origin) {
 }
 
 /** Whether a route puts this panel on the internet, whatever it is labelled. */
-const isPanelRoute = (r) => r.service === 'panel' || (r.service === 'custom' && isPanelOrigin(r.origin));
+const isPanelRoute = (r) => r.service === 'panel' || (r.service === 'custom' && (r.isPanel || isPanelOrigin(r.origin)));
+
+/*
+ * The password vault is home only, and never goes on the tunnel -- not even
+ * as "something else on your network". By name here; by address, for the
+ * names and numbers that only resolve to it, in originTarget below.
+ */
+const VAULT_NAMES = new Set(['vaultwarden', 'vault-proxy', 'quickstart-home-vaultwarden', 'quickstart-home-vault-proxy']);
+const VAULT_REFUSED =
+    'The password vault is home only, so it is never put on the internet: it works at home and over your router’s VPN. Pick something else to publish.';
+
+export function isVaultOrigin(origin) {
+    let url;
+    try {
+        url = new URL(String(origin ?? ''));
+    } catch {
+        return false;
+    }
+    const host = url.hostname.toLowerCase().replace(/^\[|\]$/g, '');
+    const vaultName = (readEnvFile().VAULT_HOSTNAME || '').toLowerCase();
+    return VAULT_NAMES.has(host) || host.startsWith('vaultwarden.') || host.startsWith('vault-proxy.') || (vaultName && host === vaultName);
+}
+
+/* The addresses a container has on its networks. */
+async function containerIps(name) {
+    try {
+        const { stdout } = await dockerctl.docker(['inspect', '-f', '{{range .NetworkSettings.Networks}}{{.IPAddress}} {{end}}', name], { timeoutMs: 15_000 });
+        return stdout.split(/\s+/).filter(Boolean);
+    } catch {
+        return [];
+    }
+}
+
+/*
+ * What a custom address really reaches, by its addresses rather than its
+ * name: 'panel', 'vault', or null. A container's own IP on the stack network,
+ * or this machine's address on the panel's port or on 443, is the panel or
+ * the vault under another spelling.
+ */
+export async function originTarget(origin) {
+    let url;
+    try {
+        url = new URL(String(origin ?? ''));
+    } catch {
+        return null;
+    }
+    if (isVaultOrigin(origin)) return 'vault';
+    const host = url.hostname.replace(/^\[|\]$/g, '');
+    const port = Number(url.port || (url.protocol === 'https:' ? 443 : 80));
+    const ips = await dns.promises.lookup(host, { all: true }).then((r) => r.map((a) => a.address)).catch(() => [host]);
+    const [panelIps, vaultIps, lan] = await Promise.all([
+        containerIps(process.env.MANAGER_CONTAINER || 'quickstart-home-manager'),
+        Promise.all(['quickstart-home-vaultwarden', 'quickstart-home-vault-proxy'].map(containerIps)).then((l) => l.flat()),
+        lanAddress().catch(() => null),
+    ]);
+    const guiPort = Number(readEnvFile().GUI_PORT || process.env.GUI_PORT || 8420);
+    for (const ip of ips) {
+        if (vaultIps.includes(ip)) return 'vault';
+        if (panelIps.includes(ip)) return 'panel';
+        if (ip === lan) {
+            if (port === 443) return 'vault';
+            if (port === guiPort) return 'panel';
+        }
+    }
+    return null;
+}
 
 const PANEL_NEEDS_PASSWORD =
     'This panel has no admin password. Set one under Global settings before putting it on the internet: it holds the Docker socket, so an address without a password is the whole machine.';
@@ -217,6 +284,7 @@ export function customOrigin(raw) {
     if (['localhost', '127.0.0.1', '[::1]'].includes(url.hostname)) {
         throw Object.assign(new Error("Use this machine's network address, like 192.168.1.20, not localhost. The tunnel runs in its own container, where localhost is the tunnel itself."), { status: 400 });
     }
+    if (isVaultOrigin(url.href)) throw Object.assign(new Error(VAULT_REFUSED), { status: 409 });
     return `${url.protocol}//${url.host}`;
 }
 
@@ -362,6 +430,10 @@ export async function publish({ service: key, subdomain, zoneId, origin: rawOrig
     // panel meets the panel's own rule.
     const blocked = blockedReason(key, origin);
     if (blocked) throw Object.assign(new Error(blocked), { status: 409 });
+    // And by where it really goes, for a custom address spelled some other way.
+    const target = key === 'custom' ? await originTarget(origin) : null;
+    if (target === 'vault') throw Object.assign(new Error(VAULT_REFUSED), { status: 409 });
+    if (target === 'panel' && !authConfigured()) throw Object.assign(new Error(PANEL_NEEDS_PASSWORD), { status: 409 });
 
     const taken = t.routes.find((r) => r.hostname === hostname);
     if (taken) {
@@ -373,7 +445,10 @@ export async function publish({ service: key, subdomain, zoneId, origin: rawOrig
     const record = await cf.pointAtTunnel(token, zone.id, hostname, t.tunnelId);
     onLine(record.reused ? 'Its DNS record was already in place.' : 'DNS record added.');
 
-    const routes = [...t.routes, { hostname, zoneId: zone.id, service: key, origin, createdAt: new Date().toISOString() }];
+    const routes = [
+        ...t.routes,
+        { hostname, zoneId: zone.id, service: key, origin, ...(target === 'panel' ? { isPanel: true } : {}), createdAt: new Date().toISOString() },
+    ];
     try {
         await cf.putIngress(token, t.accountId, t.tunnelId, ingressFor(routes));
     } catch (err) {

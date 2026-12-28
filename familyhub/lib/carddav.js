@@ -237,7 +237,8 @@ class Refusal extends Error {
     }
 }
 
-async function put(req, res, url, snap) {
+/* `text` is the card, read before `snap` was taken: see handleCardDav. */
+function put(req, res, url, snap, text) {
     const target = resolve(url.pathname, snap);
     if (!target || (target.kind !== 'item' && target.kind !== 'missing')) {
         return send(res, 403, errorBody('d:need-privileges', 'Only contacts can be saved here.'));
@@ -250,9 +251,8 @@ async function put(req, res, url, snap) {
 
     let parsed;
     try {
-        parsed = contactFromPhone(await readText(req, MAX_CARD));
+        parsed = contactFromPhone(text);
     } catch (err) {
-        if (err.status === 413) throw err;
         throw new Refusal(err.message);
     }
     const book = target.parent.book.key;
@@ -322,8 +322,12 @@ export async function handleCardDav(req, res, url, { authorised, log }) {
         if (auth === 'throttled') return send(res, 429, '', { 'Retry-After': '900' });
         return send(res, 401, '', { 'WWW-Authenticate': 'Basic realm="Family Hub", charset="UTF-8"' });
     }
-    const snap = snapshot();
     try {
+        // The card first, then the store, as in lib/caldav.js: a photo can take
+        // a while to arrive, and a snapshot from before it would be written
+        // back over anything saved meanwhile.
+        const putText = req.method === 'PUT' ? await readText(req, MAX_CARD) : null;
+        const snap = snapshot();
         switch (req.method) {
             case 'PROPFIND':
                 return propfind(req, res, url, snap, parseXml(await readText(req)));
@@ -335,7 +339,7 @@ export async function handleCardDav(req, res, url, { authorised, log }) {
             case 'HEAD':
                 return getItem(req, res, url, snap);
             case 'PUT':
-                return await put(req, res, url, snap);
+                return put(req, res, url, snap, putText);
             case 'DELETE':
                 return remove(req, res, url, snap);
             case 'MKCOL':

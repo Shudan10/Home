@@ -745,10 +745,16 @@ route('GET', /^\/api\/contacts\/([A-Za-z0-9_]+)\/photo$/, async (req, res, match
     res.end(photo);
 });
 
-/* Saved with its photo, which is only changed when the editor says so. */
-async function saveContact(req, existing) {
+/*
+ * Saved with its photo, which is only changed when the editor says so. The
+ * body is read before the store is: a photo takes a moment to arrive, and the
+ * contact as it was before then may since have been changed on a phone.
+ */
+async function saveContact(req, id) {
     const body = await readBody(req, MAX_PHOTO * 1.4 + 64 * 1024);
     const contacts = loadContacts();
+    const existing = id ? contacts.find((c) => c.id === id && c.kind !== 'group') : null;
+    if (id && !existing) throw new HttpError(404, 'That contact is not in the address book any more.');
     const keys = books(loadMembers()).map((b) => b.key);
     const { contact, errors } = normaliseContact(body, keys, existing, contacts.length);
     if (errors.length) throw new HttpError(400, errors[0]);
@@ -769,9 +775,7 @@ route('POST', /^\/api\/contacts$/, async (req, res) => {
 });
 
 route('PUT', /^\/api\/contacts\/([A-Za-z0-9_]+)$/, async (req, res, match) => {
-    const existing = loadContacts().find((c) => c.id === match[1] && c.kind !== 'group');
-    if (!existing) throw new HttpError(404, 'That contact is not in the address book any more.');
-    sendJson(res, 200, { contact: contactOut(await saveContact(req, existing)) });
+    sendJson(res, 200, { contact: contactOut(await saveContact(req, match[1])) });
 });
 
 route('DELETE', /^\/api\/contacts\/([A-Za-z0-9_]+)$/, async (req, res, match) => {
@@ -888,17 +892,24 @@ async function davAuthorised(req) {
     // The user name is not checked: there is one family, and one password.
     const password = decoded.slice(decoded.indexOf(':') + 1);
     const digest = crypto.createHash('sha256').update(password).digest('hex');
-    if (davGood && davGood.until > Date.now() && davGood.digest === digest) return true;
+    // The right password, recently checked, is not throttled -- and every use
+    // keeps it remembered, so a phone that syncs often never waits on scrypt.
+    if (davGood && davGood.until > Date.now() && davGood.digest === digest) {
+        davGood.until = Date.now() + DAV_REMEMBER_MS;
+        return true;
+    }
 
+    // Counted apart from the sign-in page (see the buckets in lib/auth.js):
+    // a phone still holding an old password must not lock the website out.
     const client = clientAddress(req);
-    if (loginRetryAfter(client) > 0) return 'throttled';
-    const attempt = noteLoginAttempt(client);
+    if (loginRetryAfter(client, Date.now(), 'dav') > 0) return 'throttled';
+    const attempt = noteLoginAttempt(client, Date.now(), 'dav');
     if (!(await verifyPassword(password))) {
         log('failed calendar account sign-in from', client);
         await new Promise((r) => setTimeout(r, 500));
         return false;
     }
-    noteLoginSuccess(client, attempt);
+    noteLoginSuccess(client, attempt, 'dav');
     davGood = { digest, until: Date.now() + DAV_REMEMBER_MS };
     return true;
 }

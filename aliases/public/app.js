@@ -314,6 +314,18 @@ async function suggestAddress() {
 async function saveAlias(e) {
     e.preventDefault();
     const err = $('alias-error');
+    const button = $('alias-save');
+    // A second tap while the first is still on its way would ask for a second alias.
+    if (button.disabled) return;
+    button.disabled = true;
+    try {
+        await saveAliasNow(err);
+    } finally {
+        button.disabled = false;
+    }
+}
+
+async function saveAliasNow(err) {
     err.hidden = true;
     const body = { label: $('alias-label').value, note: $('alias-note').value, inbox: $('alias-inbox').value };
     try {

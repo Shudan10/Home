@@ -84,6 +84,8 @@ export const createRule = async (token, zoneId, rule) => (await call(token, 'POS
 export const updateRule = async (token, zoneId, id, rule) => (await call(token, 'PUT', `/zones/${zoneId}/email/routing/rules/${id}`, rule)).result;
 export const deleteRule = (token, zoneId, id) => call(token, 'DELETE', `/zones/${zoneId}/email/routing/rules/${id}`);
 
+export const catchAll = async (token, zoneId) => (await call(token, 'GET', `/zones/${zoneId}/email/routing/rules/catch_all`)).result;
+
 export const listAddresses = (token, accountId) => all(token, `/accounts/${accountId}/email/routing/addresses`);
 export const addAddress = async (token, accountId, email) =>
     (await call(token, 'POST', `/accounts/${accountId}/email/routing/addresses`, { email })).result;

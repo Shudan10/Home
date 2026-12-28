@@ -112,15 +112,14 @@ function serveStatic(req, res, urlPath) {
             // Unknown paths fall back to the single page app entry point.
             return fs.readFile(path.join(PUBLIC_DIR, 'index.html'), (err2, html) => {
                 if (err2) return fail(res, 404, 'Not found');
-                res.writeHead(200, { 'Content-Type': MIME['.html'] });
+                res.writeHead(200, { 'Content-Type': MIME['.html'], ...PAGE_HEADERS });
                 res.end(html);
             });
         }
         res.writeHead(200, {
             'Content-Type': MIME[path.extname(file)] || 'application/octet-stream',
             'Cache-Control': 'no-cache',
-            'X-Content-Type-Options': 'nosniff',
-            'Referrer-Policy': 'same-origin',
+            ...PAGE_HEADERS,
         });
         res.end(data);
     });
@@ -541,15 +540,32 @@ function loginLimited(client) {
     return null;
 }
 
-function recordLoginFailure(client) {
+/*
+ * Every attempt counts as a failure from the moment it starts, and is taken
+ * back if the password turns out right. Counted only once scrypt had said no,
+ * thousands of guesses sent at the same instant all passed the limit before
+ * the first of them had been counted.
+ */
+function noteLoginAttempt(client) {
     const now = Date.now();
-    const mine = [...recent(loginFailures.get(client) ?? [], now), now];
-    loginFailures.set(client, mine);
+    loginFailures.set(client, [...recent(loginFailures.get(client) ?? [], now), now]);
     globalFailures = [...recent(globalFailures, now), now];
     // Bounded, so a flood from many addresses cannot grow this without end.
     if (loginFailures.size > 5000) loginFailures.delete(loginFailures.keys().next().value);
+    return now;
+}
+
+/** The right password: this client starts clean, and its attempt is uncounted. */
+function forgiveLoginAttempt(client, attempt) {
+    loginFailures.delete(client);
+    const i = globalFailures.indexOf(attempt);
+    if (i >= 0) globalFailures.splice(i, 1);
+}
+
+function recordLoginFailure(client) {
+    const mine = recent(loginFailures.get(client) ?? []);
     // The address and the count, never what was typed.
-    log(`login          : wrong password from ${client} (${mine.length} in the last 15 minutes, ${globalFailures.length} from everyone)`);
+    log(`login          : wrong password from ${client} (${mine.length} in the last 15 minutes, ${recent(globalFailures).length} from everyone)`);
 }
 
 route(
@@ -571,6 +587,7 @@ route(
                 { retryAfterMinutes: limited.minutes },
             );
         }
+        const attempt = noteLoginAttempt(client);
         if (!(await verifyPassword(String(body.password ?? '')))) {
             recordLoginFailure(client);
             // Constant-ish delay so the endpoint is not a fast password oracle.
@@ -578,7 +595,7 @@ route(
             return fail(res, 401, 'Incorrect password.');
         }
         // A right password forgives this client's earlier typos.
-        loginFailures.delete(client);
+        forgiveLoginAttempt(client, attempt);
         const { token } = issueSession();
         const secure = (req.headers['x-forwarded-proto'] || '').split(',')[0].trim() === 'https';
         sendJson(res, 200, { ok: true }, { 'Set-Cookie': sessionCookie(token, { secure }) });
@@ -1083,7 +1100,20 @@ vaultRoute('GET', /^\/api\/passwords$/, async (req, res) => {
 
 vaultRoute('POST', /^\/api\/passwords\/token$/, async (req, res) => {
     const body = await readBody(req);
-    sendJson(res, 200, await vault.connect(body.token));
+    const status = await vault.connect(body.token);
+    // Caddy reads the token when it starts, so a running vault is restarted on
+    // the new one; otherwise it renews with the old token until that fails.
+    // One whose domain the new token cannot see is stopped instead.
+    let job = null;
+    const state = await dockerctl.containerState(apps.APPS.passwords.container);
+    if (state.running && !status.hostname) {
+        job = jobs.start('Stopping the password vault: the new token cannot see its domain', async (onLine) => {
+            await lifecycle.setRunning('passwords', false, onLine);
+        }, { key: 'passwords-apply', app: 'passwords' });
+    } else {
+        job = await reapplyVault('Giving the password vault its new token');
+    }
+    sendJson(res, 200, { ...status, jobId: job?.id ?? null });
 });
 
 vaultRoute('POST', /^\/api\/passwords\/address$/, async (req, res) => {
@@ -1111,9 +1141,13 @@ vaultRoute('POST', /^\/api\/passwords\/disconnect$/, async (req, res) => {
  * The vault's data as a .tar.gz download. Vaultwarden pauses for the few
  * seconds the copy takes, so the database is never copied half-written.
  */
-vaultRoute('GET', /^\/api\/passwords\/backup$/, async (req, res) => {
+// POST, not GET: it stops the vault, and a link anything else could load is
+// not how that should happen.
+vaultRoute('POST', /^\/api\/passwords\/backup$/, async (req, res) => {
     const state = await dockerctl.containerState(apps.APPS.passwords.container);
     if (!state.exists) return fail(res, 409, 'Passwords is not installed.');
+    if (vault.backupRunning()) return fail(res, 409, 'A backup is already being made.');
+    if (jobs.touches('passwords')) return fail(res, 409, 'Something is being done to Passwords in the Update Queue. Back it up once that has finished.');
     const stamp = new Date().toISOString().slice(0, 16).replace(/[:T]/g, '-');
     res.writeHead(200, {
         'Content-Type': 'application/gzip',
@@ -1125,7 +1159,7 @@ vaultRoute('GET', /^\/api\/passwords\/backup$/, async (req, res) => {
         log('password vault backed up');
     } catch (err) {
         log('password vault backup failed', err.message);
-        res.destroy(err);
+        res.destroy();
     }
 });
 
@@ -1288,10 +1322,12 @@ route('POST', /^\/api\/auth\/password$/, async (req, res) => {
     if (authConfigured()) {
         const limited = loginLimited(client);
         if (limited) return fail(res, 429, `Too many wrong passwords. Try again in ${limited.minutes} minute${limited.minutes === 1 ? '' : 's'}.`);
+        const attempt = noteLoginAttempt(client);
         if (!(await verifyPassword(String(body.current || '')))) {
             recordLoginFailure(client);
             return fail(res, 403, 'That is not the current password.');
         }
+        forgiveLoginAttempt(client, attempt);
     }
 
     if (body.clear) {
@@ -1428,6 +1464,11 @@ route('POST', /^\/api\/services\/([a-z-]+)\/uninstall$/, async (req, res, match)
     const job = jobs.start(`Uninstall ${unit.label}`, async (onLine) => {
         const removed = await lifecycle.uninstall(key, { keepData, onLine });
         updates.forget(key);
+        // Its data gone, the vault's DNS token and the name it made go too.
+        if (key === 'passwords' && !keepData) {
+            await vault.disconnect().catch((err) => onLine(`Could not take away the vault's DNS record: ${err.message}`));
+            onLine("The vault's address and its Cloudflare token are forgotten.");
+        }
 
         // Back to how it looked before it was ever installed.
         const appsCfg = apps.loadAppsConfig();
@@ -1540,6 +1581,8 @@ async function cleanUpOutside(onLine) {
             .catch((err) => onLine(`Could not turn off Tailscale HTTPS for ${app.label}: ${err.message}`));
     }
 }
+
+route('GET', /^\/api\/system\/leftovers$/, async (req, res) => sendJson(res, 200, await selfservice.leftovers()));
 
 route('POST', /^\/api\/system\/teardown$/, async (req, res) => {
     const body = await readBody(req);
@@ -1991,6 +2034,18 @@ host.hostname().then((n) => {
     if (n) machineName = String(n).toLowerCase();
 }).catch(() => {});
 
+/*
+ * On every page and file. Never framed: another page on the same address --
+ * the apps share this machine's IP, on other ports -- cannot lay the panel
+ * under a decoy and have somebody click its Docker controls through it.
+ */
+const PAGE_HEADERS = {
+    'X-Content-Type-Options': 'nosniff',
+    'Referrer-Policy': 'same-origin',
+    'X-Frame-Options': 'DENY',
+    'Content-Security-Policy': "frame-ancestors 'none'",
+};
+
 function hostOnly(header) {
     const raw = String(header ?? '').trim().toLowerCase();
     if (!raw) return '';
@@ -2006,7 +2061,11 @@ function hostAllowed(header) {
     if (name === 'localhost' || name.endsWith('.localhost')) return true;
     if (name.endsWith('.local') || name.endsWith('.ts.net')) return true;
     if (['manager', 'quickstart-home-manager', machineName, os.hostname().toLowerCase()].includes(name)) return true;
-    if (machineName && name.split('.')[0] === machineName) return true;
+    // The machine's name under a home network's own suffix, which routers add
+    // (homeserver.lan, homeserver.home.arpa). Not under any suffix at all:
+    // homeserver.evil.example is a name anyone can point at 127.0.0.1.
+    const LOCAL_SUFFIXES = ['lan', 'home', 'home.arpa', 'internal', 'localdomain', 'intranet', 'private', 'corp'];
+    if (machineName && LOCAL_SUFFIXES.some((sfx) => name === `${machineName}.${sfx}`)) return true;
     const extra = String(readEnvFile().PANEL_ALLOWED_HOSTS || '').toLowerCase().split(/[\s,]+/).filter(Boolean);
     return [...tunnel.publishedHostnames(), ...extra].includes(name);
 }

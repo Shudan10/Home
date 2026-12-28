@@ -1000,9 +1000,12 @@
               taken half-way through a save.
             </p>
             <p class="hint">
-              The passwords inside are encrypted with each person's master
-              password, but keep the file somewhere private all the same. Nothing
-              here writes to, or deletes from, any of your drives.
+              Treat the file like a password. The passwords inside stay
+              encrypted with each person's master password, but the file also
+              holds the vault's signing key, so whoever has it could act as
+              anyone in the vault &mdash; change or delete what is there. Keep it
+              somewhere private. Nothing here writes to, or deletes from, any of
+              your drives.
             </p>
             <div class="row">
               <button type="button" id="passwords-backup" class="primary">Download backup</button>
@@ -1732,7 +1735,10 @@
               with anything else you run on it.
             </p>
             <ul class="plain">
-              <li>Every file, photo and calendar stored in Nextcloud goes with it.</li>
+              <li>Every file, photo and calendar stored in Nextcloud goes with it, and
+                every account and saved password in the password vault &mdash;
+                download a backup under Passwords first.</li>
+              <li id="global-teardown-extras" hidden></li>
               <li>Base images shared with your other projects are skipped
                 automatically rather than pulled out from under them.</li>
               <li>One small helper image (<code>docker:cli</code>) is fetched to do

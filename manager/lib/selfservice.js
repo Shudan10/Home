@@ -264,11 +264,23 @@ async function composeFileArgs() {
             .split(',')
             .map((f) => f.trim())
             .filter(Boolean);
-        if (files.length) return files.map((f) => `-f ${sq(f)}`).join(' ');
+        if (files.length) return withPortsOverride(files).map((f) => `-f ${sq(f)}`).join(' ');
     } catch {
         /* fall through to the base file */
     }
-    return `-f ${sq(`${STACK_HOST}/docker-compose.yml`)}`;
+    return withPortsOverride([`${STACK_HOST}/docker-compose.yml`]).map((f) => `-f ${sq(f)}`).join(' ');
+}
+
+/*
+ * The apps' published ports are in conf/apps-ports.yml, which a fresh install
+ * writes only after the panel's container was made -- so its label, copied
+ * forward from then on, never named it, and every app the update recreated
+ * came back with no port on the machine. Added whenever it exists.
+ */
+function withPortsOverride(files) {
+    const override = `${STACK_HOST}/conf/apps-ports.yml`;
+    if (files.includes(override) || !fs.existsSync(path.join(STACK_LOCAL, 'conf', 'apps-ports.yml'))) return files;
+    return [...files, override];
 }
 
 export async function updatePanel({ repo = STACK_REPO, ref = 'main' } = {}) {
@@ -277,7 +289,10 @@ export async function updatePanel({ repo = STACK_REPO, ref = 'main' } = {}) {
 
     // Pinned to a resolved commit rather than the branch name, so what gets
     // recorded as installed is exactly what was downloaded. A branch moves.
-    const head = await latestCommit({ repo, ref }).catch(() => null);
+    const found = await latestCommit({ repo, ref }).catch(() => null);
+    // The commit goes into a shell script, so only a real commit id is used;
+    // anything else falls back to the ref, which REF_RE has already checked.
+    const head = /^[0-9a-f]{40}$/.test(String(found?.sha ?? '')) ? found : null;
     const download = head?.sha || ref;
 
     const compose = `docker compose ${await composeFileArgs()} --project-directory ${HOST_Q}`;
@@ -590,6 +605,8 @@ function baseImages() {
         // The panel's image is built on node; alpine is the helper image the
         // panel runs its small jobs in.
         'node:22-alpine',
+        // What Family Hub and Email Aliases are built from; keep in step with their Dockerfiles.
+        'node:22.23-alpine3.24',
         'alpine:3.21',
         'mariadb:10.11',
         'redis:7-alpine',
@@ -615,6 +632,26 @@ function baseImages() {
  * installed, which is the whole point of doing it this way rather than telling
  * people to uninstall Docker.
  */
+/*
+ * What else Docker has labelled as this stack's, beyond the lists above: an
+ * app an older version ran and has since dropped. Remove everything takes
+ * these too (it removes by label), so the page names them first.
+ */
+export async function leftovers() {
+    const label = 'label=com.docker.compose.project=quickstart-home';
+    const read = async (args) => {
+        try {
+            return (await docker(args, { timeoutMs: 20_000 })).stdout.split('\n').map((l) => l.trim()).filter(Boolean);
+        } catch {
+            return [];
+        }
+    };
+    const known = new Set([...CONTAINERS, PANEL_CONTAINER]);
+    const containers = (await read(['ps', '-a', '--filter', label, '--format', '{{.Names}}'])).filter((n) => !known.has(n));
+    const volumes = (await read(['volume', 'ls', '-q', '--filter', label])).filter((v) => !VOLUMES.includes(v));
+    return { containers, volumes };
+}
+
 export async function teardown() {
     const parent = path.posix.dirname(STACK_HOST.replace(/\\/g, '/'));
     const base = path.posix.basename(STACK_HOST.replace(/\\/g, '/'));

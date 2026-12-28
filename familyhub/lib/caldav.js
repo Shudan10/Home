@@ -66,6 +66,8 @@ const LIST_PREFIX = 'reminders-';
 const EVERYONE = 'everyone';
 
 const MAX_BODY = 256 * 1024;
+/* The most times a repeat is counted out; see taskRule. */
+const MAX_COUNT = 2000;
 /* Where a user name's address book is: see lib/carddav.js. */
 const CONTACTS_HOME = (user, members) => `/dav/addressbooks/${bookForUser(user, members)}/`;
 /* A file name a phone may give an event or reminder. Apple's are UUIDs. */
@@ -544,9 +546,16 @@ function taskRule(rule, date, zone) {
 
     const out = { repeat: freq, every: rule.interval, days, until: '' };
     if (rule.until) out.until = parseWhen(rule.until, zone)?.date ?? '';
-    if (rule.count) {
+    // "Ten times" becomes the day of the tenth -- worked out one by one, so a
+    // count past what anyone means ("a million times") is taken as no end,
+    // rather than as minutes of the server doing nothing else.
+    if (rule.count && rule.count <= MAX_COUNT) {
         let due = date;
-        for (let i = 1; i < rule.count && due; i++) due = nextDue({ ...out, until: null }, due);
+        try {
+            for (let i = 1; i < rule.count && due; i++) due = nextDue({ ...out, until: null }, due);
+        } catch {
+            due = null;
+        }
         out.until = due ?? '';
     }
     return out;
@@ -841,7 +850,8 @@ function putTask(target, snap, text, current) {
     return existing ? 'updated' : 'created';
 }
 
-async function put(req, res, url, snap) {
+/* `text` is the body, read before `snap` was taken: see handleDav. */
+function put(req, res, url, snap, text) {
     const target = resolve(url.pathname, snap);
     if (!target || (target.kind !== 'item' && target.kind !== 'missing')) {
         return send(res, 403, errorBody('d:need-privileges', 'Only events and reminders can be saved here.'));
@@ -851,7 +861,6 @@ async function put(req, res, url, snap) {
     }
     const current = target.kind === 'item' ? target : null;
     if (!preconditions(req, current)) return send(res, 412);
-    const text = await readText(req);
     if (target.parent.component === 'VEVENT') putEvent(target, snap, text, current);
     else putTask(target, snap, text, current);
     // No ETag back: what is stored is the hub's version of what was sent,
@@ -907,8 +916,17 @@ export async function handleDav(req, res, url, { authorised, log }) {
         return send(res, 401, '', { 'WWW-Authenticate': 'Basic realm="Family Hub", charset="UTF-8"' });
     }
 
-    const snapNow = snapshot();
     try {
+        /*
+         * A PUT's body is read before anything else is. The store is read
+         * whole, changed and written back, so a snapshot taken before a slow
+         * upload finished was written back over whatever was saved meanwhile
+         * -- the hub's own edits, or the second of the two saves a phone makes
+         * when a repeating reminder is ticked. Read after, nothing waits
+         * between reading the store and writing it.
+         */
+        const putText = req.method === 'PUT' ? await readText(req) : null;
+        const snapNow = snapshot();
         switch (req.method) {
             case 'PROPFIND':
                 return propfind(req, res, url, snapNow, parseXml(await readText(req)));
@@ -920,7 +938,7 @@ export async function handleDav(req, res, url, { authorised, log }) {
             case 'HEAD':
                 return getItem(req, res, url, snapNow);
             case 'PUT':
-                return await put(req, res, url, snapNow);
+                return put(req, res, url, snapNow, putText);
             case 'DELETE':
                 return remove(req, res, url, snapNow);
             case 'MOVE':
