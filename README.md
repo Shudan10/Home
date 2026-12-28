@@ -217,6 +217,13 @@ app's: Check all apps, an Update button per app, and Update all, which lines
 them up in the Update Queue one after another (and says first if one of them
 is a new major version, which cannot be rolled back).
 
+The tunnel connector (cloudflared) is checked too, against Cloudflare's own
+releases. It stays on the release it is pinned to until you press Update on
+Tunnel & domains → Connector, which moves the pin to the newest release and
+restarts the connector on it (published names drop for a few seconds). The
+panel's own update also moves a running connector when a new version of the
+panel changes the pinned release.
+
 Family Hub and Email Aliases are part of this repository (`familyhub/`,
 `aliases/`), so a new version of either comes with the panel's update, which
 rebuilds it when it is installed. Their own Update buttons only rebuild them on

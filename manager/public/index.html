@@ -1050,6 +1050,7 @@
       <nav class="subnav" aria-label="Tunnel and domains">
         <button class="subtab-btn active" data-subtab="tunnel-main">Tunnel</button>
         <button class="subtab-btn" data-subtab="tunnel-token">Setup API token</button>
+        <button class="subtab-btn" data-subtab="tunnel-connector">Connector</button>
       </nav>
 
       <div id="sub-tunnel-main" class="subtab active">
@@ -1160,6 +1161,30 @@
       <!-- How to make the API token, in the order the fields appear on
            Cloudflare's form. Kept on its own tab so it can be followed side by
            side with that form, and found again when a token needs replacing. -->
+      <div id="sub-tunnel-connector" class="subtab">
+        <div class="grid">
+          <article class="card span2">
+            <h3>The tunnel connector</h3>
+            <p class="muted">
+              The small program (Cloudflare's cloudflared) that keeps this
+              machine connected to Cloudflare, so your published names reach it.
+              It stays on the release chosen here until you update it, so a new
+              one can never change your tunnel without you knowing.
+            </p>
+            <div id="connector-state" class="verdict">Not checked yet.</div>
+            <div class="row">
+              <button type="button" id="connector-check" class="ghost">Check for update</button>
+              <button type="button" id="connector-update" class="primary" disabled>Update the connector</button>
+            </div>
+            <p class="hint">
+              Checked against Cloudflare's releases every hour; the update banner
+              says when there is a new one. Updating restarts the connector, so
+              published names drop for a few seconds.
+            </p>
+          </article>
+        </div>
+      </div>
+
       <div id="sub-tunnel-token" class="subtab">
         <div class="grid">
           <article class="card span2 guide">

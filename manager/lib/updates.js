@@ -1,10 +1,11 @@
 import fs from 'node:fs';
 import path from 'node:path';
-import { docker } from './dockerctl.js';
-import { STACK_LOCAL } from './paths.js';
+import { containerState, docker } from './dockerctl.js';
+import { COMPOSE_FILE, STACK_LOCAL } from './paths.js';
 import * as apps from './apps.js';
 import * as lifecycle from './lifecycle.js';
 import * as selfservice from './selfservice.js';
+import { readEnvFile } from './store.js';
 
 /**
  * Looks for updates by itself, so nobody has to remember to go and ask.
@@ -102,6 +103,78 @@ function noteApp(name, r) {
     });
 }
 
+// ------------------------------------------------------- tunnel connector --
+
+/*
+ * The tunnel connector (cloudflared) is pulled at a pinned tag, chosen on
+ * purpose rather than left at "latest". This notices when Cloudflare has
+ * published a newer one, so the pin is moved when somebody clicks Update --
+ * and never by itself.
+ */
+const CONNECTOR_REPO = 'cloudflare/cloudflared';
+export const CONNECTOR_TAG = /^\d{4}\.\d{1,2}\.\d{1,3}$/;
+let connectorPresent = false;
+
+/** The tag in use: .env's pin if there is one, else the compose file's default. */
+export function connectorTag() {
+    const pinned = (readEnvFile().TUNNEL_VERSION || '').trim();
+    if (pinned) return pinned;
+    try {
+        const m = /cloudflare\/cloudflared:\$\{TUNNEL_VERSION:-([^}]+)\}/.exec(fs.readFileSync(COMPOSE_FILE, 'utf8'));
+        if (m) return m[1];
+    } catch {
+        /* fall through */
+    }
+    return null;
+}
+
+const versionParts = (tag) => tag.split('.').map(Number);
+const newer = (a, b) => {
+    const [x, y] = [versionParts(a), versionParts(b)];
+    for (let i = 0; i < 3; i++) if (x[i] !== y[i]) return x[i] > y[i];
+    return false;
+};
+
+/** The newest release Cloudflare has published on Docker Hub. */
+async function latestConnectorTag() {
+    const res = await fetch(`https://hub.docker.com/v2/repositories/${CONNECTOR_REPO}/tags?page_size=100&ordering=last_updated`, {
+        signal: AbortSignal.timeout(20_000),
+    });
+    if (!res.ok) throw new Error(`Docker Hub answered ${res.status} for the tunnel connector.`);
+    const tags = ((await res.json()).results ?? []).map((t) => t.name).filter((n) => CONNECTOR_TAG.test(n));
+    if (!tags.length) throw new Error('Docker Hub listed no tunnel connector releases.');
+    return tags.reduce((best, t) => (newer(t, best) ? t : best));
+}
+
+/** The answer about the connector, for its page and the banner. */
+export async function checkConnector() {
+    const state = await containerState('quickstart-home-tunnel').catch(() => ({ exists: false }));
+    connectorPresent = Boolean(state.exists);
+    const current = connectorTag();
+    const latest = await latestConnectorTag();
+    const result = {
+        current,
+        latest,
+        installed: connectorPresent,
+        running: Boolean(state.running),
+        updateAvailable: Boolean(current && CONNECTOR_TAG.test(current) && newer(latest, current)),
+        checkedAt: new Date().toISOString(),
+    };
+    if (result.updateAvailable && connectorPresent) {
+        found.set('tunnel', {
+            key: 'tunnel',
+            id: latest,
+            head: 'Tunnel connector update available',
+            detail: `cloudflared ${current} → ${latest}`,
+            tab: 'tunnel',
+            subtab: 'tunnel-connector',
+        });
+    } else {
+        found.delete('tunnel');
+    }
+    return result;
+}
+
 /**
  * The answer about one app. The Check button and the scan both come through
  * here, so the banner and the Updates tab cannot disagree.
@@ -156,6 +229,7 @@ export async function scan() {
     const results = await Promise.allSettled([
         checkPanel(panelSource()),
         ...(await scannableApps()).map((name) => checkApp(name)),
+        checkConnector(),
     ]);
     for (const r of results) {
         if (r.status === 'rejected') log(`update scan: ${r.reason?.message ?? r.reason}`);
@@ -176,7 +250,9 @@ export async function rescan(name) {
 /** What the banner should show now. Read often, so it only ever reads memory and docker. */
 export async function pending() {
     const installed = await scannableApps();
-    return [...found.values()].filter((item) => item.key === 'panel' || installed.includes(item.key));
+    return [...found.values()].filter(
+        (item) => item.key === 'panel' || (item.key === 'tunnel' && connectorPresent) || installed.includes(item.key),
+    );
 }
 
 export function start(logger) {

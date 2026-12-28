@@ -1068,6 +1068,47 @@ route('POST', /^\/api\/apps\/nextcloud\/admin\/password$/, async (req, res) => {
  * everybody in the house, and sharing the panel's password to get at the dinner
  * list would hand them the Docker socket with it.
  */
+// --------------------------------------------------------- tunnel connector --
+
+/*
+ * The connector's version: checked against Cloudflare's releases (also every
+ * hour, for the banner), and moved on when Update is pressed -- the pin goes
+ * into .env, so the next start of the stack keeps it.
+ */
+route('GET', /^\/api\/tunnel\/connector$/, async (req, res) => {
+    try {
+        sendJson(res, 200, await updates.checkConnector());
+    } catch (err) {
+        fail(res, 502, err.message);
+    }
+});
+
+route('POST', /^\/api\/tunnel\/connector\/update$/, async (req, res) => {
+    let check;
+    try {
+        check = await updates.checkConnector();
+    } catch (err) {
+        return fail(res, 502, err.message);
+    }
+    if (!check.updateAvailable) return fail(res, 409, `The connector is already on the newest release, ${check.current}.`);
+    if (!updates.CONNECTOR_TAG.test(check.latest)) return fail(res, 502, 'Docker Hub named a release this does not recognise.');
+    const job = jobs.start(`Update the tunnel connector to ${check.latest}`, async (onLine) => {
+        updateEnvFile({ TUNNEL_VERSION: check.latest });
+        onLine(`The connector is pinned to cloudflared ${check.latest}.`);
+        if (check.installed) {
+            await dockerctl.compose(['pull', 'tunnel'], { onLine, profile: 'tunnel', timeoutMs: 10 * 60_000 });
+            if (check.running) {
+                onLine('Restarting it on the new release. Published names drop for a few seconds.');
+                await dockerctl.compose(['up', '-d', '--no-deps', 'tunnel'], { onLine, profile: 'tunnel', timeoutMs: 5 * 60_000 });
+            } else {
+                onLine('It is stopped, so it starts on the new release next time.');
+            }
+        }
+        await updates.checkConnector().catch(() => {});
+    }, { key: 'tunnel-connector-update' });
+    sendJson(res, 202, { ok: true, jobId: job.id });
+});
+
 // -------------------------------------------------------------- passwords --
 
 /*

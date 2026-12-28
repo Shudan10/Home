@@ -5028,3 +5028,49 @@ $('passwords-backup').addEventListener('click', async () => {
         button.disabled = false;
     }
 });
+
+
+// ------------------------------------------------------- tunnel connector ---
+
+/* The connector's release: which one is running, and whether there is a newer one. */
+async function loadConnector() {
+    const box = $('connector-state');
+    const button = $('connector-update');
+    $('connector-check').disabled = true;
+    try {
+        const c = await api('/api/tunnel/connector');
+        button.disabled = !(c.updateAvailable && c.installed);
+        if (!c.installed) {
+            box.className = 'verdict';
+            box.textContent = `Not set up yet: the connector starts when a Cloudflare account is connected. It will use cloudflared ${c.current ?? 'the pinned release'}; the newest is ${c.latest}.`;
+        } else if (c.updateAvailable) {
+            box.className = 'verdict bad';
+            box.textContent = `cloudflared ${c.current} is running. ${c.latest} is out: Update the connector to move to it.`;
+        } else {
+            box.className = 'verdict ok';
+            box.textContent = `cloudflared ${c.current}, the newest release.`;
+        }
+    } catch (e) {
+        box.className = 'verdict bad';
+        box.textContent = `Could not check: ${e.message}`;
+    } finally {
+        $('connector-check').disabled = false;
+    }
+}
+
+$('connector-check').addEventListener('click', () => loadConnector().then(() => loadUpdateBanner?.()));
+$('connector-update').addEventListener('click', async () => {
+    const button = $('connector-update');
+    button.disabled = true;
+    try {
+        const r = await api('/api/tunnel/connector/update', { method: 'POST' });
+        toast('Updating the tunnel connector');
+        if (r.jobId) await waitForJob(r.jobId);
+    } catch (e) {
+        toast(e.message);
+    } finally {
+        await loadConnector().catch(() => {});
+        loadUpdateBanner?.();
+    }
+});
+document.querySelector('[data-subtab="tunnel-connector"]')?.addEventListener('click', () => loadConnector());
