@@ -5118,7 +5118,12 @@ async function loadBackups() {
     const nc = $('backup-nc-user');
     nc.replaceChildren(...users.map((u) => Object.assign(document.createElement('option'), { value: u.id, textContent: u.name === u.id ? u.id : `${u.name} (${u.id})` })));
     if (!users.length) nc.replaceChildren(Object.assign(document.createElement('option'), { value: '', textContent: 'Nextcloud is not running' }));
-    else if (users.some((u) => u.id === b.nextcloudUser)) nc.value = b.nextcloudUser;
+    else if (users.some((u) => u.id === (b.nightlyNextcloud.enabled ? b.nightlyNextcloud.user : b.nextcloudUser))) {
+        nc.value = b.nightlyNextcloud.enabled ? b.nightlyNextcloud.user : b.nextcloudUser;
+    }
+    $('backup-nc-nightly').checked = b.nightlyNextcloud.enabled;
+    $('backup-nc-nightly').disabled = (!b.passphraseSet || !users.length) && !b.nightlyNextcloud.enabled;
+    lastRun('backup-nc-nightly-last', b.last.nightlyNextcloud);
     $('backup-nightly').checked = b.nightly.enabled;
     const noPass = !b.passphraseSet;
     $('backup-drive-run').disabled = noPass || !drives.length;
@@ -5183,6 +5188,27 @@ async function saveNightly() {
     }
 }
 $('backup-nightly').addEventListener('change', saveNightly);
+
+async function saveNightlyNextcloud() {
+    const err = $('backup-nc-nightly-error');
+    err.hidden = true;
+    try {
+        await api('/api/backups/nightly-nextcloud', {
+            method: 'PUT',
+            body: { enabled: $('backup-nc-nightly').checked, user: $('backup-nc-user').value, tz: Intl.DateTimeFormat().resolvedOptions().timeZone },
+        });
+        toast($('backup-nc-nightly').checked ? 'Nightly backups to Nextcloud on, at 3 AM' : 'Nightly backups to Nextcloud off');
+    } catch (e) {
+        $('backup-nc-nightly').checked = !$('backup-nc-nightly').checked;
+        err.textContent = e.message;
+        err.hidden = false;
+    }
+}
+$('backup-nc-nightly').addEventListener('change', saveNightlyNextcloud);
+// Another account picked while it is on moves the nightly backup there too.
+$('backup-nc-user').addEventListener('change', () => {
+    if ($('backup-nc-nightly').checked) saveNightlyNextcloud();
+});
 $('backup-nightly-drive').addEventListener('change', () => {
     if ($('backup-nightly').checked) saveNightly();
 });

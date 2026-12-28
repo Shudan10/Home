@@ -215,7 +215,8 @@ devices through Nextcloud. Three ways:
 - **To a drive**, now: pick one plugged into this machine.
 - **To Nextcloud**, now: into a `QSH Backup` folder in the account you pick, so it
   syncs wherever that account syncs.
-- **Every night at 3 AM** your time, to a drive.
+- **Every night at 3 AM** your time, to a drive, to Nextcloud, or both (each
+  has its own switch; with both on they run one after the other).
 
 Each place holds one backup, kept current: a part that changed is saved again
 and swapped in, one that did not is left alone, and a night with nothing

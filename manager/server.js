@@ -1154,6 +1154,11 @@ backupRoute('POST', /^\/api\/backups\/restore$/, async (req, res) => {
     sendJson(res, 202, { ok: true, jobId: job.id });
 });
 
+backupRoute('PUT', /^\/api\/backups\/nightly-nextcloud$/, async (req, res) => {
+    const body = await readBody(req);
+    sendJson(res, 200, await backups.setNightlyNextcloud({ enabled: body.enabled === true, user: String(body.user ?? ''), tz: String(body.tz ?? '') }));
+});
+
 backupRoute('PUT', /^\/api\/backups\/nightly$/, async (req, res) => {
     const body = await readBody(req);
     sendJson(res, 200, await backups.setNightly({ enabled: body.enabled === true, anchor: String(body.anchor ?? ''), tz: String(body.tz ?? '') }));
@@ -2391,9 +2396,9 @@ async function bootstrap() {
 
     updates.start(log);
     // 3 AM where the family is, to the drive chosen for it.
-    backups.startNightly(log, (anchor) => {
-        log('nightly backup : starting');
-        startBackup({ kind: 'drive', anchor }, 'nightly', 'Nightly backup', { nightly: true });
+    backups.startNightly(log, (where, kind) => {
+        log(`nightly backup : starting, to ${where.kind === 'nextcloud' ? `${where.user}'s Nextcloud` : where.anchor}`);
+        startBackup(where, kind, where.kind === 'nextcloud' ? 'Nightly backup to Nextcloud' : 'Nightly backup', { nightly: true });
     });
 }
 

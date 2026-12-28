@@ -45,12 +45,26 @@ export class BackupError extends Error {
 
 // ------------------------------------------------------------- settings --
 
-const DEFAULTS = { nextcloudUser: 'VictorResto', nightly: { enabled: false, anchor: null, tz: 'UTC' }, last: {}, nightlyDate: null };
+const DEFAULTS = {
+    nextcloudUser: 'VictorResto',
+    // Every night at 3 AM: to a drive, and (separately) to Nextcloud.
+    nightly: { enabled: false, anchor: null, tz: 'UTC' },
+    nightlyNextcloud: { enabled: false, user: null, tz: 'UTC' },
+    last: {},
+    nightlyDate: null,
+    nightlyNextcloudDate: null,
+};
 
 export function loadConfig() {
     try {
         const c = JSON.parse(fs.readFileSync(FILE, 'utf8'));
-        return { ...DEFAULTS, ...c, nightly: { ...DEFAULTS.nightly, ...(c.nightly ?? {}) }, last: c.last ?? {} };
+        return {
+            ...DEFAULTS,
+            ...c,
+            nightly: { ...DEFAULTS.nightly, ...(c.nightly ?? {}) },
+            nightlyNextcloud: { ...DEFAULTS.nightlyNextcloud, ...(c.nightlyNextcloud ?? {}) },
+            last: c.last ?? {},
+        };
     } catch {
         return structuredClone(DEFAULTS);
     }
@@ -74,7 +88,7 @@ export function setPassphrase(value) {
 
 export function status() {
     const c = loadConfig();
-    return { passphraseSet: passphraseSet(), nextcloudUser: c.nextcloudUser, nightly: c.nightly, last: c.last };
+    return { passphraseSet: passphraseSet(), nextcloudUser: c.nextcloudUser, nightly: c.nightly, nightlyNextcloud: c.nightlyNextcloud, last: c.last };
 }
 
 // --------------------------------------------------------- destinations --
@@ -658,6 +672,33 @@ export async function restoreFrom(src, pass, names, onLine = () => {}, { plans =
     return { restartPanel, safety: safetyHost };
 }
 
+/* The browser's IANA time zone, checked: 3 AM is worked out in it. */
+function checkedZone(tz) {
+    const zone = String(tz || '');
+    try {
+        if (!zone) throw new Error();
+        Intl.DateTimeFormat('en-US', { timeZone: zone });
+    } catch {
+        throw new BackupError('This browser did not say which time zone it is in, so 3 AM could not be worked out.');
+    }
+    return zone;
+}
+
+/** Every night at 3 AM into an account's QSH Backup folder in Nextcloud. */
+export async function setNightlyNextcloud({ enabled, user, tz }) {
+    const c = loadConfig();
+    const zone = checkedZone(tz);
+    if (enabled) {
+        if (!passphraseSet()) throw new BackupError('Set a backup passphrase first.', 409);
+        const users = await nextcloudUsers();
+        if (!users.some((u) => u.id === user)) throw new BackupError('Pick one of the Nextcloud accounts (Nextcloud has to be running).');
+    }
+    c.nightlyNextcloud = { enabled: Boolean(enabled), user: enabled ? user : c.nightlyNextcloud.user, tz: zone };
+    if (enabled) c.nextcloudUser = user;
+    saveConfig(c);
+    return status();
+}
+
 // ------------------------------------------------------------ the clock --
 
 /* The date and hour now in the family's time zone, which the page told us. */
@@ -677,15 +718,25 @@ function localNow(tz) {
  */
 export function startNightly(log, startJob) {
     unpauseStale(log).catch(() => {});
+    // Each schedule keeps the date it last ran, so each runs once a night;
+    // with both on, the two jobs queue one after the other.
+    const due = (c, which, dateKey) => {
+        const n = c[which];
+        if (!n.enabled) return false;
+        const { date, hour } = localNow(n.tz || 'UTC');
+        if (hour !== 3 || c[dateKey] === date) return false;
+        c[dateKey] = date;
+        return true;
+    };
     const tick = () => {
         try {
             const c = loadConfig();
-            if (!c.nightly.enabled || !c.nightly.anchor) return;
-            const { date, hour } = localNow(c.nightly.tz || 'UTC');
-            if (hour !== 3 || c.nightlyDate === date) return;
-            c.nightlyDate = date;
+            const drive = c.nightly.anchor && due(c, 'nightly', 'nightlyDate');
+            const nc = c.nightlyNextcloud.user && due(c, 'nightlyNextcloud', 'nightlyNextcloudDate');
+            if (!drive && !nc) return;
             saveConfig(c);
-            startJob(c.nightly.anchor);
+            if (drive) startJob({ kind: 'drive', anchor: c.nightly.anchor }, 'nightly');
+            if (nc) startJob({ kind: 'nextcloud', user: c.nightlyNextcloud.user }, 'nightlyNextcloud');
         } catch (err) {
             log(`nightly backup : ${err.message}`);
         }

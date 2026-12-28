@@ -1678,6 +1678,18 @@
           <label class="inline">Account <select id="backup-nc-user"></select></label>
           <div class="row end"><button type="button" id="backup-nc-run" class="primary">Back up to Nextcloud</button></div>
           <div id="backup-nc-last" class="verdict" hidden></div>
+          <div class="toggle-row">
+            <div class="toggle-text">
+              <strong>Every night at 3 AM</strong>
+              <span class="muted">To this account, at 3 AM your time.</span>
+            </div>
+            <label class="switch">
+              <input type="checkbox" id="backup-nc-nightly" aria-label="Nightly backup to Nextcloud">
+              <span class="track"></span>
+            </label>
+          </div>
+          <div id="backup-nc-nightly-last" class="verdict" hidden></div>
+          <p class="error" id="backup-nc-nightly-error" hidden></p>
         </article>
 
         <article class="card span2">
