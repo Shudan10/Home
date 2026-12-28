@@ -1207,8 +1207,14 @@
             </div>
             <p class="hint" id="pub-preview">Leave the name empty to use the domain itself.</p>
             <div id="pub-warning" class="verdict warn" hidden></div>
-            <div class="row">
+            <div class="row pub-go-row">
               <button type="button" id="pub-go" class="primary">Publish</button>
+              <!-- A name for use at home: it points at this machine on the home
+                   network rather than at the tunnel, so it works on the Wi-Fi
+                   and over the router's VPN, and nowhere else. -->
+              <label class="check pub-local" title="The name points at this machine on your home network. It works on your Wi-Fi and over your router's VPN, and never from the internet.">
+                <input type="checkbox" id="pub-local"> Home only
+              </label>
             </div>
             <p class="error" id="pub-error" hidden></p>
           </article>

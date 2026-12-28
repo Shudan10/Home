@@ -242,17 +242,29 @@ services:
       context: ./vault
     container_name: quickstart-home-vault-proxy
     hostname: vault-proxy
-    profiles: ["passwords"]
+    # The home front door on port 443: the vault's HTTPS, and the names
+    # published as "home only" from Tunnel & domains. So it runs for either --
+    # Passwords, or home-only names with Passwords not installed.
+    profiles: ["passwords", "localnames"]
     restart: unless-stopped
     depends_on:
-      - vaultwarden
+      vaultwarden:
+        condition: service_started
+        required: false
     environment:
       VAULT_HOSTNAME: ${VAULT_HOSTNAME:-}
-      # Its own token, DNS only; see vault/Caddyfile.
+      # The vault's own token, DNS only; see vault/vault.caddy.
       CLOUDFLARE_API_TOKEN: ${VAULT_CF_TOKEN:-}
+      # The Tunnel page's token, for the home-only names' certificates.
+      LOCAL_CF_TOKEN: ${CLOUDFLARE_API_TOKEN:-}
     volumes:
       - vault-caddy-data:/data
       - vault-caddy-config:/config
+      # The panel's settings folder, read-only: start.sh reads the home-only
+      # names the panel writes to conf/home-proxy/. The folder itself, not that
+      # one, because conf/ always exists and Docker would otherwise make a
+      # missing one, owned by root, in the middle of somebody's install.
+      - ${STACK_DIR}/conf:/etc/qsh:ro
     networks:
       - home
     logging:

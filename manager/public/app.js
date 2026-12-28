@@ -2638,6 +2638,7 @@ function renderTunnel() {
                 (r) => `<div class="route-row">
                     <div class="route-main">
                         <a href="${escapeHtml(r.url)}" target="_blank" rel="noreferrer noopener">${escapeHtml(r.hostname)} ↗</a>
+                        ${r.local ? '<span class="tag route-home" title="Points at this machine on your home network: works on your Wi-Fi and over your router\'s VPN, never from the internet.">home only</span>' : ''}
                         <span class="muted">${escapeHtml(r.label)}${r.service === 'custom' ? ` · ${escapeHtml(r.origin)}` : ''}</span>
                         ${r.appOff ? '<span class="muted route-warn">switched off, so this shows an error until it is started</span>' : ''}
                     </div>
@@ -2683,20 +2684,26 @@ function renderPublishForm() {
         warn.className = 'verdict bad';
         warn.textContent = service.blocked;
     } else {
+        // The warnings are about Cloudflare's network (video on the free plan),
+        // which a home-only name never goes through.
+        const local = $('pub-local').checked;
         warn.className = 'verdict warn';
-        warn.hidden = !service.warning;
-        warn.textContent = service.warning ?? '';
+        warn.hidden = local || !service.warning;
+        warn.textContent = local ? '' : (service.warning ?? '');
     }
     $('pub-go').disabled = Boolean(service.blocked);
 
     const zoneName = t.zones.find((z) => z.id === $('pub-zone').value)?.name ?? '';
     const sub = $('pub-sub').value.trim().toLowerCase();
+    const where = $('pub-local').checked
+        ? ', on your home Wi-Fi and over your router’s VPN only. From anywhere else it leads nowhere.'
+        : '';
     $('pub-preview').textContent = zoneName
-        ? `It will be at https://${sub ? `${sub}.` : ''}${zoneName}${sub ? '' : ' (the domain itself, since the name is empty)'}`
+        ? `It will be at https://${sub ? `${sub}.` : ''}${zoneName}${sub ? '' : ' (the domain itself, since the name is empty)'}${where}`
         : '';
 }
 
-for (const id of ['pub-service', 'pub-zone']) $(id).addEventListener('change', renderPublishForm);
+for (const id of ['pub-service', 'pub-zone', 'pub-local']) $(id).addEventListener('change', renderPublishForm);
 $('pub-sub').addEventListener('input', renderPublishForm);
 
 $('tunnel-connect').addEventListener('click', async () => {
@@ -2734,11 +2741,12 @@ $('pub-go').addEventListener('click', async () => {
         subdomain: $('pub-sub').value.trim(),
         zoneId: $('pub-zone').value,
         origin: $('pub-origin').value.trim(),
+        local: $('pub-local').checked,
     };
     const label = tunnelState?.services.find((x) => x.key === body.service)?.label ?? body.service;
     button.disabled = true;
     const result = await queueAction({
-        title: `Publishing ${label}`,
+        title: `Publishing ${label}${body.local ? ' at home' : ''}`,
         request: (headers) => api('/api/tunnel/routes', { method: 'POST', body, headers }),
     });
     button.disabled = false;

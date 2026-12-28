@@ -1,13 +1,10 @@
-# The vault, over HTTPS, at the name the panel set up.
+# The vault, over HTTPS, at the name the panel set up. Put into the config by
+# start.sh only when VAULT_HOSTNAME is set.
 #
 # VAULT_HOSTNAME and CLOUDFLARE_API_TOKEN come from the stack's .env through
 # docker-compose.yml. The token only needs Zone › DNS › Edit and Zone › Zone ›
 # Read: Caddy writes a TXT record to prove the name is ours, and Let's Encrypt
 # never has to reach this machine.
-{
-	admin off
-}
-
 {$VAULT_HOSTNAME} {
 	# Home only, whatever reaches the port. The name points at a home address,
 	# but its certificate is in public logs, so anyone could try it at this

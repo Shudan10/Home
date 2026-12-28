@@ -164,6 +164,17 @@ export async function install(key, onLine = () => {}) {
     onLine(`${unit.label} is installed and switched off. Its switch in the sidebar starts it.`);
 }
 
+/*
+ * Passwords' front door also serves the names published "home only" (see
+ * lib/homeproxy.js), so stopping or removing Passwords must not take those
+ * down with it. The panel says what to do afterwards; kept as a hook so this
+ * file need not know about the tunnel.
+ */
+let passwordsDown = async () => {};
+export function onPasswordsDown(fn) {
+    passwordsDown = fn;
+}
+
 /**
  * Starts or stops. Never removes anything: a stopped service keeps its
  * container, its volumes and its image, and starting it again is immediate.
@@ -186,6 +197,7 @@ export async function setRunning(key, running, onLine = () => {}) {
     } else {
         onLine(`Stopping ${unit.label}. Nothing is removed.`);
         await compose(['stop', ...unit.services], { onLine, profile: unit.profile, timeoutMs: 5 * 60_000 });
+        if (key === 'passwords') await passwordsDown(onLine).catch((err) => onLine(`The home front door did not come back: ${err.message}`));
     }
 }
 
@@ -244,5 +256,6 @@ export async function uninstall(key, { keepData = false, onLine = () => {} } = {
         `${unit.label} removed: ${removed.containers.length} container(s), ${removed.volumes.length} volume(s), ` +
             `${removed.images.length} image(s). It can be installed again from its tab.`,
     );
+    if (key === 'passwords') await passwordsDown(onLine).catch((err) => onLine(`The home front door did not come back: ${err.message}`));
     return removed;
 }

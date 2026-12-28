@@ -193,6 +193,15 @@ on Cloudflare and an API token with three permissions — Account › Cloudflare
 Tunnel › Edit, Zone › DNS › Edit and Zone › Zone › Read — and the page walks
 you through making it. Then pick the app and a name.
 
+Tick **Home only** beside Publish for a name you only want at home: it points
+at this machine's address on your home network instead of at the tunnel, so
+`https://films.example.com` opens on your Wi-Fi and over your router's VPN,
+and from anywhere else leads nowhere. Nothing goes through Cloudflare. It is
+answered on port 443 by the same front door as Passwords (Caddy, with its
+certificate proved through Cloudflare DNS), which only answers addresses on
+the home network; it runs for home-only names whether or not Passwords is
+installed. If the router gives the machine a new address, the names follow.
+
 Two limits worth knowing before you start. Names are one level deep
 (`meals.example.com`, not `meals.home.example.com`), because Cloudflare's free
 certificate only covers that. And Cloudflare's terms limit serving a lot of

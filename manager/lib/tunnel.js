@@ -1,10 +1,12 @@
 import crypto from 'node:crypto';
 import dns from 'node:dns';
+import net from 'node:net';
 import * as cf from './cloudflare.js';
 import * as dockerctl from './dockerctl.js';
 import { APPS, loadAppsConfig } from './apps.js';
 import { authConfigured } from './auth.js';
 import { lanAddress } from './host.js';
+import * as homeProxy from './homeproxy.js';
 import { DEFAULT_MANAGER_CONFIG, loadManagerConfig, readEnvFile, saveManagerConfig, updateEnvFile } from './store.js';
 
 /*
@@ -307,8 +309,23 @@ async function removeConnector(onLine) {
     await deps.compose(['rm', '--stop', '--force', 'tunnel'], { onLine, profile: TUNNEL_PROFILE, timeoutMs: 2 * 60_000 }).catch(() => {});
 }
 
+// Names published "home only": a record at this machine's home address and the
+// front door on 443 (lib/homeproxy.js), never the tunnel.
+const isLocal = (r) => r.local === true;
+export const localRoutes = () => config().routes.filter(isLocal);
+
+/** Puts the home front door in step with the home-only names. */
+export const syncHomeProxy = (onLine = () => {}) => homeProxy.ensure(localRoutes(), onLine);
+
+/* A private IPv4 address: the only kind a home-only name may point at. */
+function privateIPv4(ip) {
+    if (!net.isIPv4(String(ip ?? ''))) return false;
+    const [a, b] = String(ip).split('.').map(Number);
+    return a === 10 || (a === 172 && b >= 16 && b <= 31) || (a === 192 && b === 168);
+}
+
 function ingressFor(routes) {
-    return routes.flatMap((r) => {
+    return routes.filter((r) => !isLocal(r)).flatMap((r) => {
         const rule = {
             hostname: r.hostname,
             service: r.origin,
@@ -398,6 +415,8 @@ export async function connect(token, onLine = () => {}) {
     saveTunnel(next);
 
     await cf.putIngress(token, accountId, tunnel.id, ingressFor(routes));
+    // Home-only names kept from before: the front door takes the new token.
+    if (routes.some(isLocal)) await homeProxy.ensure(routes.filter(isLocal), onLine).catch((err) => onLine(`The home front door could not be updated: ${err.message}`));
     onLine('Starting the connector...');
     await startConnector(onLine);
     await waitForHealthy(token, next, onLine);
@@ -411,7 +430,7 @@ export async function connect(token, onLine = () => {}) {
  * failure never leaves a name that resolves to the tunnel and is then turned
  * away by it.
  */
-export async function publish({ service: key, subdomain, zoneId, origin: rawOrigin }, onLine = () => {}) {
+export async function publish({ service: key, subdomain, zoneId, origin: rawOrigin, local = false }, onLine = () => {}) {
     const t = config();
     const token = apiToken();
     if (!t.tunnelId || !token) throw Object.assign(new Error('Connect a Cloudflare account first.'), { status: 409 });
@@ -437,9 +456,11 @@ export async function publish({ service: key, subdomain, zoneId, origin: rawOrig
 
     const taken = t.routes.find((r) => r.hostname === hostname);
     if (taken) {
-        if (taken.service === key && taken.origin === origin) return { hostname, url: `https://${hostname}`, already: true };
+        if (taken.service === key && taken.origin === origin && isLocal(taken) === Boolean(local)) return { hostname, url: `https://${hostname}`, already: true };
         throw Object.assign(new Error(`${hostname} is already in use for ${serviceFor(taken.service)?.label ?? taken.service}. Take that off first, or pick another name.`), { status: 409 });
     }
+
+    if (local) return publishLocal({ t, token, zone, hostname, key, service, origin, target }, onLine);
 
     onLine(`Pointing ${hostname} at the tunnel...`);
     const record = await cf.pointAtTunnel(token, zone.id, hostname, t.tunnelId);
@@ -464,12 +485,82 @@ export async function publish({ service: key, subdomain, zoneId, origin: rawOrig
     return { hostname, url: `https://${hostname}`, service: key };
 }
 
+/*
+ * A name at home only: an A record at this machine's home address (DNS only,
+ * so not through Cloudflare), answered by the home front door. Nothing goes
+ * into the tunnel.
+ */
+async function publishLocal({ t, token, zone, hostname, key, service, origin, target }, onLine) {
+    if (service.path) throw Object.assign(new Error(`${service.label} can only be published through the tunnel.`), { status: 400 });
+    const ip = await lanAddress().catch(() => null);
+    if (!privateIPv4(ip)) {
+        throw Object.assign(new Error('Could not tell this machine’s address on the home network, so there is nothing to point the name at. Check it is on the network, then try again.'), { status: 409 });
+    }
+    onLine(`Pointing ${hostname} at this machine at home, ${ip}...`);
+    const record = await cf.pointAtAddress(token, zone.id, hostname, ip);
+    onLine(record.reused ? 'Its DNS record was already in place.' : 'DNS record added (DNS only: it never goes through Cloudflare).');
+    const routes = [
+        ...t.routes,
+        { hostname, zoneId: zone.id, service: key, origin, local: true, ip, ...(target === 'panel' ? { isPanel: true } : {}), createdAt: new Date().toISOString() },
+    ];
+    saveTunnel({ ...t, routes });
+    try {
+        await homeProxy.ensure(routes.filter(isLocal), onLine);
+    } catch (err) {
+        onLine(`The name is set up, but the home front door did not start: ${err.message} Starting Passwords, or publishing again, tries it again.`);
+    }
+    onLine(`${service.label} is at https://${hostname}, at home and over the router's VPN only.`);
+    if (service.app && !loadAppsConfig()[service.app]?.enabled) {
+        onLine(`${APPS[service.app].label} is switched off, so that address will show an error until it is started.`);
+    }
+    return { hostname, url: `https://${hostname}`, service: key, local: true };
+}
+
+/**
+ * Moves the home-only names' records to this machine's address on the home
+ * network, when it is not the one they point at (the router gave it a new
+ * one). Run when the panel starts, and now and then after.
+ */
+export async function refreshLocalRecords(log = () => {}) {
+    const t = config();
+    const token = apiToken();
+    const mine = t.routes.filter(isLocal);
+    if (!token || !mine.length) return;
+    const ip = await lanAddress().catch(() => null);
+    if (!privateIPv4(ip)) return;
+    let moved = false;
+    for (const r of mine) {
+        if (r.ip === ip) continue;
+        try {
+            await cf.pointAtAddress(token, r.zoneId, r.hostname, ip);
+            r.ip = ip;
+            moved = true;
+            log(`home names     : ${r.hostname} now points at ${ip}`);
+        } catch (err) {
+            log(`home names     : could not move ${r.hostname}: ${err.message}`);
+        }
+    }
+    if (moved) {
+        const fresh = config();
+        saveTunnel({ ...fresh, routes: fresh.routes.map((r) => mine.find((m) => m.hostname === r.hostname && isLocal(r)) ?? r) });
+    }
+}
+
 /** Takes a name off. The DNS record goes too, if it is still the one this made. */
 export async function unpublish(hostname, onLine = () => {}) {
     const t = config();
     const token = apiToken();
     const route = t.routes.find((r) => r.hostname === hostname);
     if (!route) throw Object.assign(new Error(`${hostname} is not published.`), { status: 404 });
+    if (isLocal(route)) {
+        const routes = t.routes.filter((r) => r.hostname !== hostname);
+        saveTunnel({ ...t, routes });
+        await homeProxy.ensure(routes.filter(isLocal), onLine).catch((err) => onLine(`The home front door could not be updated: ${err.message}`));
+        onLine(`${hostname} no longer reaches ${serviceFor(route.service)?.label ?? route.service}.`);
+        const rm = token ? await cf.removeAddressRecord(token, route.zoneId, hostname).catch((err) => ({ removed: false, reason: err.message })) : { removed: false, reason: 'there is no Cloudflare token to remove it with' };
+        onLine(rm.removed ? 'Its DNS record is removed.' : `Its DNS record was not removed: ${rm.reason}.`);
+        return route;
+    }
 
     const routes = t.routes.filter((r) => r.hostname !== hostname);
     await cf.putIngress(token, t.accountId, t.tunnelId, ingressFor(routes));
@@ -492,13 +583,14 @@ export async function disconnect(onLine = () => {}) {
     const token = apiToken();
     if (token && t.tunnelId) {
         for (const r of t.routes) {
-            const rm = await cf.removeRecord(token, r.zoneId, r.hostname, t.tunnelId).catch((err) => ({ removed: false, reason: err.message }));
+            const rm = await (isLocal(r) ? cf.removeAddressRecord(token, r.zoneId, r.hostname) : cf.removeRecord(token, r.zoneId, r.hostname, t.tunnelId)).catch((err) => ({ removed: false, reason: err.message }));
             onLine(rm.removed ? `Removed ${r.hostname}.` : `Left ${r.hostname} in DNS: ${rm.reason}.`);
         }
         await cf.putIngress(token, t.accountId, t.tunnelId, []).catch(() => {});
     }
     onLine('Stopping the connector...');
     await removeConnector(onLine);
+    if (t.routes.some(isLocal)) await homeProxy.ensure([], onLine).catch(() => {});
     updateEnvFile({ CLOUDFLARE_API_TOKEN: '', CLOUDFLARE_TUNNEL_TOKEN: '' });
     saveTunnel({ ...structuredClone(DEFAULT_MANAGER_CONFIG.tunnel), installId: t.installId });
     onLine('Disconnected. The tunnel is left, empty, in your Cloudflare account, and connecting again picks it back up.');
@@ -532,6 +624,7 @@ export async function status() {
             ...r,
             url: `https://${r.hostname}`,
             label: serviceFor(r.service)?.label ?? r.service,
+            local: isLocal(r),
             // Published but not running is worth a word on the row: the name
             // works and shows an error, which reads like the tunnel is broken.
             appOff: Boolean(serviceFor(r.service)?.app && !appsCfg[serviceFor(r.service).app]?.enabled),

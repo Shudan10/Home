@@ -176,6 +176,44 @@ export async function pointAtTunnel(token, zoneId, hostname, tunnelId) {
     return { id: made.id, reused: false };
 }
 
+// The mark on a home-only name's record: only records carrying it are ever
+// changed or removed by the panel.
+export const HOME_ONLY_COMMENT = 'Quick Start Home home only';
+
+/**
+ * Points `hostname` at an address on the home network, DNS only (a grey
+ * cloud): Cloudflare's proxy cannot reach a private address, and the point is
+ * that nothing outside can either. Never replaces a record it did not make;
+ * one it did make is moved to `ip`.
+ */
+export async function pointAtAddress(token, zoneId, hostname, ip) {
+    const all = (await call(token, 'GET', `/zones/${zoneId}/dns_records?name.exact=${encodeURIComponent(hostname)}&per_page=50`)) ?? [];
+    const mine = all.find((r) => r.type === 'A' && r.comment === HOME_ONLY_COMMENT);
+    const clash = all.find((r) => r !== mine && ['A', 'AAAA', 'CNAME'].includes(r.type));
+    if (clash) {
+        throw new CloudflareError(
+            `${hostname} already has ${article(clash.type)} ${clash.type} record pointing at ${clash.content}. The panel will not replace a record it did not make: remove it in Cloudflare first, or pick another name.`,
+            { status: 409 },
+        );
+    }
+    const body = { type: 'A', name: hostname, content: ip, proxied: false, ttl: 300, comment: HOME_ONLY_COMMENT };
+    if (mine) {
+        if (mine.content !== ip) await call(token, 'PATCH', `/zones/${zoneId}/dns_records/${mine.id}`, body);
+        return { id: mine.id, reused: true };
+    }
+    const made = await call(token, 'POST', `/zones/${zoneId}/dns_records`, body);
+    return { id: made.id, reused: false };
+}
+
+/** Removes a home-only name's record, if it is still the panel's. */
+export async function removeAddressRecord(token, zoneId, hostname) {
+    const all = (await call(token, 'GET', `/zones/${zoneId}/dns_records?name.exact=${encodeURIComponent(hostname)}&per_page=50`)) ?? [];
+    const mine = all.filter((r) => r.type === 'A' && r.comment === HOME_ONLY_COMMENT);
+    if (!mine.length) return { removed: false, reason: all.length ? 'it was changed by hand, so it was left alone' : 'already gone' };
+    for (const r of mine) await call(token, 'DELETE', `/zones/${zoneId}/dns_records/${r.id}`);
+    return { removed: true };
+}
+
 /**
  * Removes a record the panel made, if it is still the one the panel made.
  *

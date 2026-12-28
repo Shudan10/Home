@@ -1849,7 +1849,7 @@ route('POST', /^\/api\/tunnel\/routes$/, async (req, res) => {
     }
     const service = tunnel.serviceFor(body.service);
     const job = jobs.start(`Publishing ${service?.label ?? body.service}`, async (onLine) => {
-        const result = await tunnel.publish(body, onLine);
+        const result = await tunnel.publish({ ...body, local: body.local === true }, onLine);
         await notifyPublished(result.service, result.hostname, onLine);
         return result;
     });
@@ -2429,6 +2429,15 @@ async function bootstrap() {
     mountwatch.watch(log, () => jobs.busy);
 
     updates.start(log);
+
+    // Home-only names: the front door in step with them, and their records at
+    // this machine's address if the router has given it a new one.
+    lifecycle.onPasswordsDown((onLine) => tunnel.syncHomeProxy(onLine));
+    setTimeout(() => {
+        tunnel.refreshLocalRecords(log).catch(() => {});
+        if (tunnel.localRoutes().length) tunnel.syncHomeProxy((l) => log(`home names     : ${l}`)).catch((err) => log(`home names     : ${err.message}`));
+    }, 45_000).unref?.();
+    setInterval(() => tunnel.refreshLocalRecords(log).catch(() => {}), 60 * 60_000).unref?.();
     // 3 AM where the family is, to the drive chosen for it.
     backups.startNightly(log, (where, kind) => {
         log(`nightly backup : starting, to ${where.kind === 'nextcloud' ? `${where.user}'s Nextcloud` : where.anchor}`);

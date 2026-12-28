@@ -779,3 +779,9 @@ textarea:focus {
         font-size: 17px;
     }
 }
+
+/* ------------------------------------------------------ home-only names -- */
+/* Beside Publish: a name for use at home only. */
+.pub-go-row { align-items: center; gap: 14px; }
+.pub-local { margin: 0; white-space: nowrap; }
+.route-home { align-self: flex-start; margin: 2px 0; }
