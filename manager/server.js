@@ -1094,7 +1094,7 @@ function startBackup(where, kind, label, { nightly = false } = {}) {
             backups.record(kind, { ok: false, error: err.message });
             throw err;
         }
-    }, { key: 'backup' });
+    }, { key: `backup:${where.kind}:${where.anchor ?? where.user ?? ''}` });
 }
 
 backupRoute('GET', /^\/api\/backups$/, async (req, res) => sendJson(res, 200, { ...backups.status(), sources: backups.sourceLabels() }));

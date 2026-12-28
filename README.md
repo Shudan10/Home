@@ -219,10 +219,15 @@ devices through Nextcloud. Three ways:
 
 Each place holds one backup, kept current: a part that changed is saved again
 and swapped in, one that did not is left alone, and a night with nothing
-changed writes nothing. It writes only in its own folder (`QSH Backup` on a
-drive) and only files it names itself; the one thing it ever removes is one of
-its own files that its last backup listed and this one does not. Databases are
-paused for the moment they are read. Everything is encrypted with a passphrase
+changed writes nothing (Nextcloud's database, which its background jobs write
+to all day, has usually changed). It writes only in its own folder (`QSH
+Backup` on a drive), only files it names itself, never through a link, and it
+deletes nothing — not even its own parts: one that could not be saved this
+time, or whose app is gone, keeps its last copy. Jellyfin and the vault are
+paused for the moment theirs is read, and anything a backup left paused is let
+go when the panel starts. Nextcloud's database is streamed straight into the
+encrypted file, never written out in the clear; it goes back only into an
+account that has signed in to Nextcloud at least once. Everything is encrypted with a passphrase
 you set, in the format `openssl enc -d -aes-256-cbc -pbkdf2 -iter 600000 -md
 sha256` opens, so a backup can be read on any Mac or Linux without the panel;
 each folder has a `HOW TO RESTORE.txt`.

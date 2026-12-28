@@ -5093,14 +5093,18 @@ function lastRun(id, last) {
     box.className = last.ok ? 'verdict ok' : 'verdict bad';
     box.textContent = last.ok
         ? `${last.changed === false ? 'Nothing had changed' : 'Backed up'} ${when}${last.where ? `, in ${last.where}` : ''}.`
-        : `The backup ${when} did not finish: ${last.error}`;
+        : `The backup ${when} did not fully work: ${last.error}`;
 }
 
+/* The drives plugged in -- and the one chosen before, shown as unplugged rather than swapped for another. */
 function fillDrives(select, drives, current) {
     const options = drives.map((d) => Object.assign(document.createElement('option'), { value: d.path, textContent: `${d.name} (${fmtSize(d.free)} free)` }));
+    if (current && !drives.some((d) => d.path === current)) {
+        options.unshift(Object.assign(document.createElement('option'), { value: current, textContent: `${current.split('/').pop()} (not plugged in)` }));
+    }
     if (!options.length) options.push(Object.assign(document.createElement('option'), { value: '', textContent: 'No drive plugged in' }));
     select.replaceChildren(...options);
-    if (current && drives.some((d) => d.path === current)) select.value = current;
+    if (current) select.value = current;
 }
 
 async function loadBackups() {

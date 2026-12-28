@@ -107,8 +107,14 @@ export function errorTail(text, lines = ERROR_LINES) {
 export function run(cmd, args, { onLine, timeoutMs = 15 * 60_000, cwd = STACK_LOCAL, env, input } = {}) {
     return new Promise((resolve, reject) => {
         const child = spawn(cmd, args, { cwd, env: { ...process.env, ...env } });
-        // `input` goes to the command's stdin, which is then closed.
-        if (input !== undefined) child.stdin.end(input);
+        // `input` goes to the command's stdin, which is then closed: a string
+        // or buffer, or a stream piped in as it arrives.
+        if (input !== undefined) {
+            if (typeof input?.pipe === 'function') {
+                input.pipe(child.stdin);
+                child.stdin.on('error', () => {});
+            } else child.stdin.end(input);
+        }
         // Whichever job's function this was called from, however far down.
         const entry = { child, jobId: jobContext.getStore()?.id ?? null };
         if (entry.jobId) LIVE.add(entry);
@@ -153,6 +159,30 @@ export function run(cmd, args, { onLine, timeoutMs = 15 * 60_000, cwd = STACK_LO
 }
 
 export const docker = (args, opts) => run('docker', args, opts);
+
+/*
+ * A process whose output is read as a stream rather than collected -- a
+ * database dump on its way into a backup. Registered like run()'s, so
+ * Cancel stops it. Resolves `done` with its exit code and the end of stderr.
+ */
+export function spawnLive(cmd, args, { env } = {}) {
+    const child = spawn(cmd, args, { cwd: STACK_LOCAL, env: { ...process.env, ...env } });
+    const entry = { child, jobId: jobContext.getStore()?.id ?? null };
+    if (entry.jobId) LIVE.add(entry);
+    let stderr = '';
+    child.stderr.on('data', (d) => (stderr = keepTail(stderr + d)));
+    const done = new Promise((resolve) => {
+        child.on('error', (err) => {
+            LIVE.delete(entry);
+            resolve({ code: -1, stderr: err.message });
+        });
+        child.on('close', (code) => {
+            LIVE.delete(entry);
+            resolve({ code, stderr });
+        });
+    });
+    return { child, done };
+}
 
 function composeFiles() {
     const files = ['-f', COMPOSE_FILE];

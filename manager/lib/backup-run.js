@@ -1,34 +1,38 @@
 /*
  * The part of a backup that runs in a throwaway container: it sees one
- * source at /src (read-only) and the backup folder at the path it is given,
- * and nothing else of the machine. Started by lib/backups.js, one source at a
- * time, as `node /app/lib/backup-run.js <command> ...`.
+ * source at /src (read-only) -- or, for a database, its dump on stdin -- and
+ * the backup folder at the path it is given, and nothing else of the
+ * machine. Started by lib/backups.js, one part at a time, as
+ * `node /app/lib/backup-run.js <command> ...`.
  *
- *   pack <name> <dest> <previous fingerprint>   one source, encrypted
+ *   pack <name> <dest> <previous fingerprint>   one folder, encrypted
+ *   pack-stdin <name> <dest> <previous fp>      stdin (a dump), encrypted
  *   read <dest>                                 the folder's manifest
- *   finish <dest> <uid> <gid>                   manifest + README, from stdin
+ *   finish <dest> <uid> <gid>                   README and ownership
  *
- * Files are encrypted in the format the openssl command reads, so a backup
+ * Parts are encrypted in the format the openssl command reads, so a backup
  * can be opened anywhere without this panel:
  *
  *   openssl enc -d -aes-256-cbc -pbkdf2 -iter 600000 -md sha256 \
  *       -in passwords.tar.gz.enc -out passwords.tar.gz
  *
- * Nothing is ever deleted here except this program's own files in its own
- * folder: a file named in the last manifest that the new one no longer has.
+ * Nothing is ever deleted: not a part, not anything else. A part is replaced
+ * only by a newer copy of itself, renamed over it once it is complete. Links
+ * in the backup folder are never followed, so nothing outside it can be
+ * written through one.
  */
 import { spawn } from 'node:child_process';
 import crypto from 'node:crypto';
 import fs from 'node:fs';
 import path from 'node:path';
+import { createGzip } from 'node:zlib';
 import { fileURLToPath } from 'node:url';
 
 export const ITERATIONS = 600_000;
 export const MANIFEST = 'qsh-backup.json';
 export const README = 'HOW TO RESTORE.txt';
-/* The only names this ever writes, and so the only ones it would ever remove. */
-export const OWN_FILE = /^[a-z0-9-]+\.tar\.gz\.enc$/;
 const DRIVE_GONE = 90;
+const { O_WRONLY, O_CREAT, O_EXCL, O_NOFOLLOW } = fs.constants;
 
 const fail = (message, code = 1) => {
     process.stderr.write(`${message}\n`);
@@ -47,8 +51,60 @@ function guardDrive() {
     }
 }
 
-/* What a source holds, as a fingerprint: every file's path, size and time, or (for a dump) its bytes. */
-function fingerprint(roots, excludes, byContent) {
+/*
+ * The backup folder, made if need be -- but only as a real folder, under a
+ * parent that is a real folder. A link at any step is refused rather than
+ * followed. `REQUIRE_PARENT` is a folder that must already exist (a Nextcloud
+ * account's own files folder, which only Nextcloud should make).
+ */
+function ensureDest(dest) {
+    const required = process.env.REQUIRE_PARENT;
+    if (required) {
+        let st;
+        try {
+            st = fs.lstatSync(required);
+        } catch {
+            fail('That Nextcloud account has never signed in, so it has no files folder yet. Sign in to it once, then back up.');
+        }
+        if (!st.isDirectory()) fail('That Nextcloud account’s files folder is not a folder.');
+    }
+    try {
+        const st = fs.lstatSync(dest);
+        if (!st.isDirectory()) fail(`${path.basename(dest)} is not a plain folder (it may be a link), so nothing was written.`);
+        return;
+    } catch (err) {
+        if (err.code !== 'ENOENT') throw err;
+    }
+    const parent = path.dirname(dest);
+    if (!fs.lstatSync(parent).isDirectory()) fail('The folder the backup goes in is not a plain folder.');
+    fs.mkdirSync(dest);
+}
+
+/* A new file of our own: never through a link, never over something already there. */
+function openOwn(file) {
+    fs.rmSync(file, { force: true }); // a .partial left by a run that died
+    return fs.openSync(file, O_WRONLY | O_CREAT | O_EXCL | O_NOFOLLOW, 0o600);
+}
+
+function writeOwn(dest, name, text) {
+    const tmp = path.join(dest, `.${name}.partial`);
+    const fd = openOwn(tmp);
+    try {
+        fs.writeFileSync(fd, text);
+        fs.fsyncSync(fd);
+    } finally {
+        fs.closeSync(fd);
+    }
+    fs.renameSync(tmp, path.join(dest, name));
+}
+
+/*
+ * What a source holds, as a fingerprint: every file's path, size, mode,
+ * inode and change time. The change time is the kernel's own, so a copy that
+ * keeps the old modification time (touch -r, rsync -t, a restore) still
+ * counts as a change.
+ */
+function fingerprint(roots, excludes) {
     const hash = crypto.createHash('sha256');
     let bytes = 0;
     const skip = (rel) => excludes.some((e) => rel === e || rel.startsWith(`${e}/`));
@@ -61,127 +117,185 @@ function fingerprint(roots, excludes, byContent) {
             return;
         }
         if (skip(rel)) return;
+        hash.update(`${rel}\0${st.mode}\0${st.size}\0${Math.floor(st.mtimeMs)}\0${Math.floor(st.ctimeMs)}\0${st.ino}\n`);
         if (st.isDirectory()) {
             for (const name of fs.readdirSync(full).sort()) walk(rel ? `${rel}/${name}` : name);
         } else {
             bytes += st.size;
-            if (byContent && st.isFile()) {
-                hash.update(`${rel}\0`);
-                const fd = fs.openSync(full, 'r');
-                const buf = Buffer.alloc(1 << 20);
-                let n;
-                while ((n = fs.readSync(fd, buf, 0, buf.length, null)) > 0) hash.update(buf.subarray(0, n));
-                fs.closeSync(fd);
-            } else hash.update(`${rel}\0${st.size}\0${Math.floor(st.mtimeMs)}\n`);
         }
     };
     for (const r of roots) walk(r);
     return { fingerprint: hash.digest('hex'), bytes };
 }
 
-function key(passphrase, salt) {
+function keyFor(passphrase, salt) {
     const d = crypto.pbkdf2Sync(passphrase, salt, ITERATIONS, 48, 'sha256');
     return { key: d.subarray(0, 32), iv: d.subarray(32, 48) };
 }
 
-/* A check that the passphrase is the one the folder was written with, without storing it. */
+/* A check that a part was written with this passphrase, without storing it. As slow as the files' own. */
 export function verifier(passphrase, salt) {
-    return crypto.pbkdf2Sync(passphrase, Buffer.from(salt, 'hex'), 200_000, 32, 'sha256').toString('hex');
+    return crypto.pbkdf2Sync(passphrase, Buffer.from(salt, 'hex'), ITERATIONS, 32, 'sha256').toString('hex');
 }
 
-async function pack(name, dest, previous) {
-    if (!/^[a-z0-9-]+$/.test(name)) fail('Bad source name.');
-    const passphrase = process.env.BACKUP_PASSPHRASE || '';
-    if (passphrase.length < 12) fail('No backup passphrase.');
+function readManifest(dest) {
+    try {
+        const m = JSON.parse(fs.readFileSync(path.join(dest, MANIFEST), 'utf8'));
+        return m && typeof m === 'object' && Array.isArray(m.files) ? m : { files: [] };
+    } catch {
+        // Missing, or damaged by hand: started again. Nothing is deleted
+        // either way, so the parts already there are only ever replaced.
+        return { files: [] };
+    }
+}
+
+/* The manifest, with this part's entry put in -- written after every part, so it is always true of the folder. */
+function noteInManifest(dest, entry) {
+    const m = readManifest(dest);
+    m.version = 2;
+    m.files = [...m.files.filter((f) => f.name !== entry.name), entry].sort((a, b) => a.name.localeCompare(b.name));
+    m.updatedAt = new Date().toISOString();
+    writeOwn(dest, MANIFEST, `${JSON.stringify(m, null, 2)}\n`);
+}
+
+/*
+ * Encrypts `input` into <dest>/<file>, through a .partial renamed into place
+ * once complete. With `previous` given and `hashContent`, a stream that comes
+ * out the same as last time is thrown away and the old part kept.
+ */
+async function encryptInto(dest, name, file, input, { passphrase, hashContent = false, previous = null, done }) {
+    const partial = path.join(dest, `.${file}.partial`);
+    const fd = openOwn(partial);
+    const out = fs.createWriteStream(null, { fd });
+    const salt = crypto.randomBytes(8);
+    const { key, iv } = keyFor(passphrase, salt);
+    out.write(Buffer.concat([Buffer.from('Salted__'), salt]));
+    const content = crypto.createHash('sha256');
+    if (hashContent) input.on('data', (d) => content.update(d));
+    const cipher = crypto.createCipheriv('aes-256-cbc', key, iv);
+    input.pipe(cipher).pipe(out);
+    const status = await done();
+    await new Promise((resolve, reject) => {
+        out.on('close', resolve);
+        out.on('error', reject);
+    });
+    if (status) {
+        fs.rmSync(partial, { force: true });
+        fail(status);
+    }
+    const fp = hashContent ? content.digest('hex') : null;
+    if (hashContent && previous && fp === previous && fs.existsSync(path.join(dest, file))) {
+        fs.rmSync(partial, { force: true });
+        return { fingerprint: fp, skipped: true };
+    }
+    const check = fs.openSync(partial, 'r');
+    fs.fsyncSync(check);
+    fs.closeSync(check);
     guardDrive();
+    fs.renameSync(partial, path.join(dest, file));
+    return { fingerprint: fp, skipped: false, size: fs.statSync(path.join(dest, file)).size };
+}
+
+function entryFor(name, file, fingerprintValue, size, passphrase) {
+    const vsalt = crypto.randomBytes(16).toString('hex');
+    return {
+        name,
+        label: process.env.LABEL || name,
+        file,
+        fingerprint: fingerprintValue,
+        size,
+        savedAt: new Date().toISOString(),
+        vsalt,
+        verifier: verifier(passphrase, vsalt),
+    };
+}
+
+const passphraseOrFail = () => {
+    const p = process.env.BACKUP_PASSPHRASE || '';
+    if (p.length < 12) fail('No backup passphrase.');
+    return p;
+};
+
+async function pack(name, dest, previous) {
+    if (!/^[a-z0-9-]+$/.test(name)) fail('Bad part name.');
+    const passphrase = passphraseOrFail();
+    guardDrive();
+    ensureDest(dest);
     const roots = process.env.INCLUDE ? process.env.INCLUDE.split('\n').filter(Boolean) : [''];
     const excludes = (process.env.EXCLUDE || '').split('\n').filter(Boolean);
-    const { fingerprint: fp, bytes } = fingerprint(roots, excludes, process.env.FP === 'content');
+    const { fingerprint: fp, bytes } = fingerprint(roots, excludes);
     const file = `${name}.tar.gz.enc`;
     if (previous && previous === fp && fs.existsSync(path.join(dest, file))) {
-        process.stdout.write(JSON.stringify({ name, file, fingerprint: fp, bytes, skipped: true }));
+        process.stdout.write(JSON.stringify({ name, file, skipped: true }));
         return;
     }
-    fs.mkdirSync(dest, { recursive: true });
-    // Room for it, roughly: an archive is not bigger than what goes in.
     try {
         const s = fs.statfsSync(dest);
         if (s.bavail * s.bsize < bytes + 64 * 1024 * 1024) fail(`There is not enough room on the backup drive for ${name}.`);
     } catch {
         /* unknown: try anyway */
     }
-    const partial = path.join(dest, `.${file}.partial`);
-    const salt = crypto.randomBytes(8);
-    const { key: k, iv } = key(passphrase, salt);
-    const out = fs.createWriteStream(partial, { mode: 0o600 });
-    out.write(Buffer.concat([Buffer.from('Salted__'), salt]));
     const args = ['czf', '-', '-C', '/src', ...excludes.flatMap((e) => ['--exclude', `./${e}`]), ...roots.map((r) => (r ? `./${r}` : '.'))];
     const tar = spawn('tar', args, { stdio: ['ignore', 'pipe', 'pipe'] });
     let err = '';
     tar.stderr.on('data', (d) => (err += d));
-    const cipher = crypto.createCipheriv('aes-256-cbc', k, iv);
-    tar.stdout.pipe(cipher).pipe(out);
-    const tarCode = await new Promise((resolve) => tar.on('close', resolve));
-    await new Promise((resolve, reject) => {
-        out.on('finish', resolve);
-        out.on('error', reject);
+    const result = await encryptInto(dest, name, file, tar.stdout, {
+        passphrase,
+        // Any error from tar fails the part: BusyBox's tar has no "a file
+        // changed while it was read" code to tell apart from a real one, and
+        // a part with a file missing is not one to keep.
+        done: () => new Promise((resolve) => tar.on('close', (code) => resolve(code === 0 ? null : `Could not read ${name}: ${err.trim().split('\n').pop() || `tar exited ${code}`}`))),
     });
-    // tar 1 means "a file changed while it was read", which a live folder
-    // does; the copy is still whole. Anything else is a failure.
-    if (tarCode !== 0 && tarCode !== 1) {
-        fs.rmSync(partial, { force: true });
-        fail(`Could not pack ${name}: ${err.trim().split('\n').pop() || `tar exited ${tarCode}`}`);
-    }
-    const fd = fs.openSync(partial, 'r');
-    fs.fsyncSync(fd);
-    fs.closeSync(fd);
+    const entry = entryFor(name, file, fp, result.size, passphrase);
+    noteInManifest(dest, entry);
+    process.stdout.write(JSON.stringify({ name, file, skipped: false, size: result.size }));
+}
+
+/*
+ * A database dump on stdin, gzipped and encrypted, never written out in the
+ * clear. Gzip without a name or time in its header is the same bytes for the
+ * same dump, so a dump unchanged since last time leaves the old part alone.
+ */
+async function packStdin(name, dest, previous) {
+    if (!/^[a-z0-9-]+$/.test(name)) fail('Bad part name.');
+    const passphrase = passphraseOrFail();
     guardDrive();
-    fs.renameSync(partial, path.join(dest, file));
-    const size = fs.statSync(path.join(dest, file)).size;
-    process.stdout.write(JSON.stringify({ name, file, fingerprint: fp, bytes, size, skipped: false }));
+    ensureDest(dest);
+    const file = `${name}.sql.gz.enc`;
+    const gzip = createGzip({ level: 6 });
+    let seen = 0;
+    process.stdin.on('data', (d) => (seen += d.length));
+    process.stdin.pipe(gzip);
+    const result = await encryptInto(dest, name, file, gzip, {
+        passphrase,
+        hashContent: true,
+        previous,
+        done: () => new Promise((resolve) => gzip.on('end', () => resolve(seen ? null : 'The database dump was empty, so the last one was kept.'))),
+    });
+    if (!result.skipped) noteInManifest(dest, entryFor(name, file, result.fingerprint, result.size, passphrase));
+    process.stdout.write(JSON.stringify({ name, file, skipped: result.skipped, size: result.size }));
 }
 
 function read(dest) {
     guardDrive();
-    try {
-        process.stdout.write(fs.readFileSync(path.join(dest, MANIFEST), 'utf8'));
-    } catch {
-        process.stdout.write('{}');
-    }
+    process.stdout.write(JSON.stringify(readManifest(dest)));
 }
 
 async function finish(dest, uid, gid) {
     guardDrive();
+    ensureDest(dest);
     const chunks = [];
     for await (const c of process.stdin) chunks.push(c);
-    const { manifest, readme } = JSON.parse(Buffer.concat(chunks).toString('utf8'));
-    fs.mkdirSync(dest, { recursive: true });
-    let old = {};
-    try {
-        old = JSON.parse(fs.readFileSync(path.join(dest, MANIFEST), 'utf8'));
-    } catch {
-        old = {};
-    }
-    const write = (name, text) => {
-        const tmp = path.join(dest, `.${name}.partial`);
-        fs.writeFileSync(tmp, text, { mode: 0o600 });
-        fs.renameSync(tmp, path.join(dest, name));
-    };
-    write(README, readme);
-    write(MANIFEST, `${JSON.stringify(manifest, null, 2)}\n`);
-    // A source the last backup had and this one does not (an app removed
-    // since): its file goes, as it is this program's own and named so.
-    const keep = new Set(manifest.files.map((f) => f.file));
-    for (const f of old.files ?? []) {
-        if (OWN_FILE.test(f.file) && !keep.has(f.file)) fs.rmSync(path.join(dest, f.file), { force: true });
-    }
+    const { readme } = JSON.parse(Buffer.concat(chunks).toString('utf8'));
+    writeOwn(dest, README, readme);
     // Readable by the person whose drive (or Nextcloud) it is, not only root.
+    // lchown: a link put in the folder is changed itself, never what it points at.
     const u = Number(uid);
     const g = Number(gid);
     if (Number.isInteger(u) && Number.isInteger(g)) {
         for (const name of [dest, ...fs.readdirSync(dest).map((n) => path.join(dest, n))]) {
             try {
-                fs.chownSync(name, u, g);
+                fs.lchownSync(name, u, g);
             } catch {
                 /* a drive that does not keep owners, like NTFS */
             }
@@ -194,6 +308,7 @@ if (process.argv[1] && path.resolve(process.argv[1]) === fileURLToPath(import.me
     const [cmd, ...rest] = process.argv.slice(2);
     try {
         if (cmd === 'pack') await pack(rest[0], rest[1], rest[2]);
+        else if (cmd === 'pack-stdin') await packStdin(rest[0], rest[1], rest[2]);
         else if (cmd === 'read') read(rest[0]);
         else if (cmd === 'finish') await finish(rest[0], rest[1], rest[2]);
         else fail(`Unknown command ${cmd}`);

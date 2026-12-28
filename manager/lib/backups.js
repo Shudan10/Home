@@ -3,8 +3,8 @@ import fs from 'node:fs';
 import path from 'node:path';
 
 import { MANIFEST, README, verifier } from './backup-run.js';
-import { docker } from './dockerctl.js';
-import { CONF_DIR, STACK_HOST, STACK_LOCAL } from './paths.js';
+import { docker, spawnLive } from './dockerctl.js';
+import { CONF_DIR, STACK_HOST } from './paths.js';
 import { readEnvFile, updateEnvFile } from './store.js';
 
 /*
@@ -17,18 +17,20 @@ import { readEnvFile, updateEnvFile } from './store.js';
  * To a drive, to a QSH folder in Nextcloud, or to a drive every night at 3 AM.
  * Each destination holds one backup, kept current: a source that changed is
  * packed again and swapped in, one that did not is left as it is, and a night
- * with no changes writes nothing. Everything is encrypted with the family's
+ * with no changes writes nothing. (Nextcloud's database usually has changed:
+ * its background jobs write to it all day.) Everything is encrypted with the family's
  * backup passphrase, in the format the openssl command reads.
  *
  * Safe by construction, because a backup once cost this house a drive's worth
  * of files: it writes only inside its own folder ("QSH Backup" on a drive,
- * "QSH" in Nextcloud), only files it names itself, and the one thing it ever
- * removes is a file of its own that its last manifest named and this one does
- * not. Nothing is mirrored from anywhere, and nothing else is touched.
+ * "QSH" in Nextcloud), only files it names itself, never through a link, and
+ * it deletes nothing -- not even its own parts. A part is only ever replaced
+ * by a complete newer copy of itself; one that could not be saved this time,
+ * or whose app is gone, keeps its last copy. Nothing is mirrored from
+ * anywhere, and nothing else is touched.
  */
 
 const FILE = path.join(CONF_DIR, 'backups.json');
-const TMP = path.join(CONF_DIR, '.backup-tmp');
 const IMAGE = 'quickstart-home/manager:1';
 const DRIVE_FOLDER = 'QSH Backup';
 const NC_FOLDER = 'QSH';
@@ -80,9 +82,10 @@ export function status() {
 /*
  * Drives plugged in now, with their room. Looked for where desktop Linux
  * mounts removable media, through a throwaway container with the host's root
- * read-only. Folders on the internal disk (/media itself, a mount point whose
- * drive is unplugged) share its filesystem and are left out, as are optical
- * discs and other read-only kinds.
+ * read-only. Only real mount points: a folder on the internal disk (/media
+ * itself, or a mount point whose drive is unplugged) shares its filesystem
+ * and is left out, and so is a plain folder on a drive (its device is the
+ * same as the folder above it). Optical discs and the like are left out too.
  */
 export async function listDrives() {
     const script =
@@ -92,6 +95,7 @@ export async function listDrives() {
         for d in /host${r}/*/ /host${r}/*/*/; do
           [ -d "$d" ] || continue
           case "$d" in */lost+found/) continue;; esac
+          [ "$(stat -c %d "$d")" = "$(stat -c %d "$d/..")" ] && continue
           set -- $(df -PT "$d" 2>/dev/null | awk 'NR==2 {print $1" "$2}')
           [ "$1" = "$root_fs" ] && continue
           case "$2" in iso9660|udf|squashfs|tmpfs|devtmpfs|overlay) continue;; esac
@@ -99,7 +103,7 @@ export async function listDrives() {
         done`,
         ).join('\n');
     try {
-        const { stdout } = await docker(['run', '--rm', '--network', 'none', '-v', '/:/host:ro', IMAGE, 'sh', '-c', script], { timeoutMs: 30_000 });
+        const { stdout } = await docker(['run', '--rm', '--network', 'none', '--mount', 'type=bind,src=/,dst=/host,readonly', IMAGE, 'sh', '-c', script], { timeoutMs: 30_000 });
         const seen = new Set();
         const out = [];
         for (const line of stdout.split('\n')) {
@@ -116,11 +120,21 @@ export async function listDrives() {
     }
 }
 
+/*
+ * --mount, never -v, for anything on the host: -v makes a missing folder,
+ * which for a drive unplugged a moment ago is an empty folder on the internal
+ * disk where its mount point was -- and the drive then comes back somewhere
+ * else. --mount refuses instead.
+ */
+const bind = (src, dst, readonly = false) => ['--mount', `type=bind,src=${src},dst=${dst}${readonly ? ',readonly' : ''}`];
+const vol = (name, dst, readonly = false) => ['--mount', `type=volume,src=${name},dst=${dst}${readonly ? ',readonly' : ''}`];
+
 async function driveTarget(anchor) {
     const drives = await listDrives();
     const drive = drives.find((d) => d.path === anchor);
     if (!drive) throw new BackupError('That drive is not plugged in. Plug it in, or pick another.', 409);
-    const { stdout } = await docker(['run', '--rm', '--network', 'none', '-v', `${drive.path}:/dest-root`, IMAGE, 'stat', '-c', '%u %g', '/dest-root'], {
+    if (drive.path.includes(',')) throw new BackupError('A drive with a comma in its name cannot be used.');
+    const { stdout } = await docker(['run', '--rm', '--network', 'none', ...bind(drive.path, '/dest-root'), IMAGE, 'stat', '-c', '%u %g', '/dest-root'], {
         timeoutMs: 30_000,
     });
     const [uid, gid] = stdout.trim().split(/\s+/);
@@ -128,7 +142,7 @@ async function driveTarget(anchor) {
         kind: 'drive',
         label: drive.name,
         where: `${drive.path}/${DRIVE_FOLDER}`,
-        mounts: ['-v', `${drive.path}:/dest-root`, '-v', '/:/host:ro'],
+        mounts: [...bind(drive.path, '/dest-root'), ...bind('/', '/host', true)],
         env: ['-e', 'DEST_GUARD=1'],
         dest: `/dest-root/${DRIVE_FOLDER}`,
         uid,
@@ -153,14 +167,16 @@ async function nextcloudTarget(user) {
     const users = await nextcloudUsers();
     if (!users.length) throw new BackupError('Nextcloud is not running, so nothing can be put in it.', 409);
     const u = users.find((x) => x.id === user);
-    if (!u || !/^[A-Za-z0-9._@-]+$/.test(u.id)) throw new BackupError('Pick one of the Nextcloud accounts.');
+    if (!u || !/^[A-Za-z0-9._@-]+$/.test(u.id) || u.id.startsWith('.')) throw new BackupError('Pick one of the Nextcloud accounts.');
     return {
         kind: 'nextcloud',
         label: `${u.name}'s Nextcloud`,
         user: u.id,
         where: `${u.id}/files/${NC_FOLDER}`,
-        mounts: ['-v', 'quickstart-home-nextcloud-data:/ncdata'],
-        env: [],
+        mounts: vol('quickstart-home-nextcloud-data', '/ncdata'),
+        // Only into an account Nextcloud has made its own files folder for:
+        // making it here would make it root's, and the account could not use it.
+        env: ['-e', `REQUIRE_PARENT=/ncdata/data/${u.id}/files`],
         dest: `/ncdata/data/${u.id}/files/${NC_FOLDER}`,
         // Nextcloud's own user, so the files are its to show and sync.
         uid: '33',
@@ -179,14 +195,16 @@ const volumeExists = async (name) => {
     }
 };
 
-const running = async (name) => {
+/* Running and not paused, Paused, or neither. A paused container counts as running to Docker. */
+async function stateOf(name) {
     try {
-        const { stdout } = await docker(['inspect', '-f', '{{.State.Running}}', name], { timeoutMs: 15_000 });
-        return stdout.trim() === 'true';
+        const { stdout } = await docker(['inspect', '-f', '{{.State.Running}} {{.State.Paused}}', name], { timeoutMs: 15_000 });
+        const [r, p] = stdout.trim().split(' ');
+        return { running: r === 'true', paused: p === 'true' };
     } catch {
-        return false;
+        return { running: false, paused: false };
     }
-};
+}
 
 /*
  * What a backup holds. `pause` is a container frozen for the moment its data
@@ -195,35 +213,67 @@ const running = async (name) => {
  */
 const SOURCES = [
     // Not its own record of backups, which changes on every run and would make every night look changed.
-    { name: 'panel', label: 'The panel’s settings and passwords', bind: STACK_HOST, include: ['.env', 'conf'], exclude: ['conf/.backup-tmp', 'conf/backups.json'] },
+    { name: 'panel', label: 'The panel’s settings and passwords', bind: STACK_HOST, include: ['.env', 'conf'], exclude: ['conf/backups.json'] },
     { name: 'nextcloud-database', label: 'Nextcloud’s database', dump: true },
-    { name: 'nextcloud-config', label: 'Nextcloud’s settings', volume: 'quickstart-home-nextcloud-data', include: ['config'] },
-    { name: 'jellyfin', label: 'Jellyfin’s library and settings', volume: 'quickstart-home-jellyfin-config', exclude: ['log', 'cache'], pause: 'quickstart-home-jellyfin' },
+    {
+        name: 'nextcloud-config',
+        label: 'Nextcloud’s settings, apps and appearance',
+        volume: 'quickstart-home-nextcloud-data',
+        include: ['config', 'custom_apps', 'themes'],
+        // Avatars and theming from its app data; previews and the rest it makes again.
+        appdata: ['avatar', 'theming'],
+    },
+    { name: 'jellyfin', label: 'Jellyfin’s settings, users and watch history', volume: 'quickstart-home-jellyfin-config', exclude: ['log', 'cache'], pause: 'quickstart-home-jellyfin' },
     { name: 'family-hub', label: 'Family Hub', volume: 'quickstart-home-mealplan-data' },
     { name: 'email-aliases', label: 'Email Aliases', volume: 'quickstart-home-aliases-data' },
     { name: 'passwords', label: 'The password vault', volume: 'quickstart-home-vaultwarden-data', exclude: ['icon_cache'], pause: 'quickstart-home-vaultwarden' },
     { name: 'passwords-certificate', label: 'The vault’s certificate', volume: 'quickstart-home-vault-caddy-data' },
     { name: 'mullvad', label: 'The Mullvad exit node’s sign-in', volume: 'quickstart-home-mullvad-tailscale' },
 ];
+const PAUSED = SOURCES.map((s) => s.pause).filter(Boolean);
 
 export const sourceLabels = () => SOURCES.map(({ name, label }) => ({ name, label }));
 
+/*
+ * Anything a backup left paused -- the panel restarted, or an unpause was
+ * killed, part-way -- is let go again. At start-up, and before every pause.
+ */
+export async function unpauseStale(log = () => {}) {
+    for (const name of PAUSED) {
+        if ((await stateOf(name)).paused) {
+            await docker(['unpause', name], { timeoutMs: 60_000 }).catch(() => {});
+            log(`backups        : ${name} was left paused by a backup, and is running again`);
+        }
+    }
+}
+
 // ------------------------------------------------------------ the run ----
 
-const helper = (target, extra, cmd, { env = {}, input } = {}) =>
-    docker(['run', '--rm', '-i', '--network', 'none', ...target.mounts, ...target.env, ...extra, IMAGE, 'node', '/app/lib/backup-run.js', ...cmd], {
-        timeoutMs: 60 * 60_000,
-        env,
-        input,
-    });
+/*
+ * One helper container. Named, so that if anything goes wrong with it -- the
+ * run is cancelled, or times out -- the container itself is removed, not just
+ * the command that started it.
+ */
+async function helper(target, extra, cmd, { env = {}, input } = {}) {
+    const name = `quickstart-home-backup-${crypto.randomBytes(4).toString('hex')}`;
+    try {
+        return await docker(
+            ['run', '--rm', '-i', '--name', name, '--network', 'none', ...target.mounts, ...target.env, ...extra, IMAGE, 'node', '/app/lib/backup-run.js', ...cmd],
+            { timeoutMs: 60 * 60_000, env, input },
+        );
+    } catch (err) {
+        await docker(['rm', '-f', name], { timeoutMs: 30_000 }).catch(() => {});
+        throw err;
+    }
+}
 
 const readme = (target, files) => `Quick Start Home backup
 =======================
 
-Made ${new Date().toString()}, into ${target.where}.
-Each .tar.gz.enc file is one part, encrypted with your backup passphrase.
+Updated ${new Date().toISOString().slice(0, 16).replace('T', ' ')} UTC, in ${target.where}.
+Each .enc file is one part, encrypted with your backup passphrase.
 
-  ${files.map((f) => `${f.file.padEnd(34)} ${f.label}`).join('\n  ')}
+  ${files.map((f) => `${f.file.padEnd(34)} ${f.label}${f.kept ? '   (kept from an earlier backup)' : ''}`).join('\n  ')}
 
 To open one, on a Mac or Linux (the passphrase is asked for):
 
@@ -231,48 +281,46 @@ To open one, on a Mac or Linux (the passphrase is asked for):
       -in passwords.tar.gz.enc -out passwords.tar.gz
   tar xzf passwords.tar.gz
 
+(If a Mac's openssl does not know -pbkdf2, install one with Homebrew:
+brew install openssl, and use $(brew --prefix openssl)/bin/openssl.)
+
 Putting one back
 ----------------
-Each archive is the contents of that app's Docker volume (panel.tar.gz holds
-.env and conf/ from the install folder, ~/.quickstart-home). With the app
-stopped in the panel, unpack it into the volume, for example:
+Each .tar.gz part is the contents of that app's Docker volume (panel.tar.gz
+holds .env and conf/ from the install folder, ~/.quickstart-home). With the
+app stopped in the panel, unpack it into its volume, for example:
 
   docker run --rm -v quickstart-home-vaultwarden-data:/data -v "$PWD":/in alpine \\
       sh -c 'cd /data && tar xzf /in/passwords.tar.gz'
 
-Nextcloud's database goes back with:
+Nextcloud's database is a dump of the nextcloud database. With Nextcloud
+running, put it back with:
 
-  docker exec -i quickstart-home-nextcloud-db sh -c \\
-      'mariadb -uroot -p"$MARIADB_ROOT_PASSWORD"' < nextcloud.sql
-
-(after unpacking nextcloud-database.tar.gz to get nextcloud.sql).
+  openssl enc -d -aes-256-cbc -pbkdf2 -iter 600000 -md sha256 \\
+      -in nextcloud-database.sql.gz.enc | gunzip | \\
+      docker exec -i quickstart-home-nextcloud-db sh -c \\
+      'mariadb -uroot -p"$MARIADB_ROOT_PASSWORD" "$MARIADB_DATABASE"'
 
 Without the passphrase these files cannot be opened by anyone.
 `;
 
-/* Nextcloud's database, dumped to a file the helper can pack, or null when there is none. */
-async function dumpDatabase(onLine) {
-    if (!(await running('quickstart-home-nextcloud-db'))) return null;
-    onLine('Dumping Nextcloud’s database...');
-    fs.rmSync(TMP, { recursive: true, force: true });
-    fs.mkdirSync(path.join(TMP, 'nextcloud-database'), { recursive: true });
-    const inside = '/tmp/qsh-backup-nextcloud.sql';
-    await docker(
-        ['exec', 'quickstart-home-nextcloud-db', 'sh', '-c', `MYSQL_PWD="$MARIADB_ROOT_PASSWORD" mariadb-dump -uroot --single-transaction --skip-dump-date --all-databases > ${inside}`],
-        { timeoutMs: 30 * 60_000 },
-    );
+/* The app-data folders of Nextcloud's to include (data/appdata_<id>/<name>), found by looking. */
+async function appdataIncludes(target, names) {
     try {
-        await docker(['cp', `quickstart-home-nextcloud-db:${inside}`, path.join(TMP, 'nextcloud-database', 'nextcloud.sql')], { timeoutMs: 30 * 60_000 });
-    } finally {
-        await docker(['exec', 'quickstart-home-nextcloud-db', 'rm', '-f', inside], { timeoutMs: 60_000 }).catch(() => {});
+        const { stdout } = await docker(
+            ['run', '--rm', '--network', 'none', ...vol('quickstart-home-nextcloud-data', '/src', true), IMAGE, 'sh', '-c', 'for d in /src/data/appdata_*/; do [ -d "$d" ] && echo "${d#/src/}"; done'],
+            { timeoutMs: 30_000 },
+        );
+        const dirs = stdout.split('\n').map((l) => l.trim().replace(/\/$/, '')).filter((l) => /^data\/appdata_[A-Za-z0-9]+$/.test(l));
+        return dirs.flatMap((d) => names.map((n) => `${d}/${n}`));
+    } catch {
+        return [];
     }
-    return `${STACK_HOST}/conf/.backup-tmp/nextcloud-database`;
 }
 
 /**
- * One backup to one place. `target` is { kind: 'drive', anchor } or
- * { kind: 'nextcloud', user }. A nightly run with nothing changed writes
- * nothing at all.
+ * One backup to one place. `where` is { kind: 'drive', anchor } or
+ * { kind: 'nextcloud', user }. A run with nothing changed writes nothing.
  */
 export async function run(where, onLine = () => {}, { nightly = false } = {}) {
     const pass = passphrase();
@@ -284,66 +332,121 @@ export async function run(where, onLine = () => {}, { nightly = false } = {}) {
 /** The run itself, to a target already worked out. Separate so it can be tried on a test folder. */
 export async function runTo(target, onLine, { pass, sources = SOURCES } = {}) {
     onLine(`Backing up to ${target.label} (${target.where}).`);
+    await unpauseStale(onLine);
 
-    const previous = JSON.parse((await helper(target, [], ['read', target.dest])).stdout || '{}');
-    // A new passphrase means every part is written again, under it.
-    const samePass = previous.salt && previous.verifier === verifier(pass, previous.salt);
-    const salt = samePass ? previous.salt : crypto.randomBytes(16).toString('hex');
-    const prior = new Map((samePass ? previous.files ?? [] : []).map((f) => [f.name, f]));
+    const previous = JSON.parse((await helper(target, [], ['read', target.dest])).stdout || '{"files":[]}');
+    // A part counts as already saved only if it was saved with this
+    // passphrase: after a change, every part is written again under the new one.
+    const prior = new Map(
+        (previous.files ?? []).filter((f) => f.vsalt && f.verifier && f.verifier === verifier(pass, f.vsalt)).map((f) => [f.name, f]),
+    );
 
-    const files = [];
-    let changed = !samePass;
-    try {
-        for (const src of sources) {
-            let mount;
-            let fp = 'meta';
+    const parts = [];
+    let changed = false;
+    for (const src of sources) {
+        const env = ['-e', 'BACKUP_PASSPHRASE', '-e', `LABEL=${src.label}`];
+        const prev = prior.get(src.name)?.fingerprint ?? '';
+        let result = null;
+        try {
             if (src.dump) {
-                const dir = await dumpDatabase(onLine);
-                if (!dir) continue;
-                mount = ['-v', `${dir}:/src:ro`];
-                fp = 'content';
-            } else if (src.bind) {
-                mount = ['-v', `${src.bind}:/src:ro`];
+                result = await packDump(target, src, env, prev, pass, onLine);
             } else {
-                if (!(await volumeExists(src.volume))) continue;
-                mount = ['-v', `${src.volume}:/src:ro`];
+                let mount;
+                if (src.bind) mount = bind(src.bind, '/src', true);
+                else if (await volumeExists(src.volume)) mount = vol(src.volume, '/src', true);
+                if (mount) {
+                    let include = src.include ?? [];
+                    if (src.appdata) include = [...include, ...(await appdataIncludes(target, src.appdata))];
+                    const e = [...env];
+                    if (include.length) e.push('-e', `INCLUDE=${include.join('\n')}`);
+                    if (src.exclude) e.push('-e', `EXCLUDE=${src.exclude.join('\n')}`);
+                    result = await packFolder(target, src, [...mount, ...e], prev, pass);
+                }
             }
-            const env = ['-e', 'BACKUP_PASSPHRASE', '-e', `FP=${fp}`];
-            if (src.include) env.push('-e', `INCLUDE=${src.include.join('\n')}`);
-            if (src.exclude) env.push('-e', `EXCLUDE=${src.exclude.join('\n')}`);
-            const pause = src.pause && (await running(src.pause)) ? src.pause : null;
-            if (pause) await docker(['pause', pause], { timeoutMs: 60_000 });
-            let result;
-            try {
-                const { stdout } = await helper(target, [...mount, ...env], ['pack', src.name, target.dest, prior.get(src.name)?.fingerprint ?? ''], {
-                    env: { BACKUP_PASSPHRASE: pass },
-                });
-                result = JSON.parse(stdout);
-            } finally {
-                if (pause) await docker(['unpause', pause], { timeoutMs: 60_000 }).catch(() => {});
-            }
-            if (!result.skipped) changed = true;
-            onLine(`  ${src.label}: ${result.skipped ? 'unchanged' : `saved (${Math.max(1, Math.round((result.size ?? 0) / 1048576))} MB)`}`);
-            files.push({ name: src.name, label: src.label, file: result.file, fingerprint: result.fingerprint, size: result.size ?? prior.get(src.name)?.size ?? null });
+        } catch (err) {
+            // One part failing is no reason to lose the rest, or the copy of it
+            // already on the drive: that stays, and the run says what failed.
+            onLine(`  ${src.label}: could not be saved this time (${briefly(err)}). The copy from before is kept.`);
+            result = { failed: true };
         }
-    } finally {
-        fs.rmSync(TMP, { recursive: true, force: true });
+        if (!result) {
+            // Not here now (not installed, or not running): its last copy, if
+            // there is one, stays where it is. Nothing is ever deleted.
+            if (prior.has(src.name)) onLine(`  ${src.label}: not here now; the copy from before is kept.`);
+            continue;
+        }
+        if (result.failed) {
+            parts.push({ ...src, file: prior.get(src.name)?.file, kept: true, failed: true });
+            continue;
+        }
+        if (!result.skipped) changed = true;
+        onLine(`  ${src.label}: ${result.skipped ? 'unchanged' : `saved (${Math.max(1, Math.round((result.size ?? 0) / 1048576))} MB)`}`);
+        parts.push({ ...src, file: result.file });
     }
-
-    // A part the last backup had and this one has not (an app since removed).
-    if ([...prior.keys()].some((n) => !files.some((f) => f.name === n))) changed = true;
+    // What the folder holds from before and was not saved this time is kept and listed.
+    for (const f of previous.files ?? []) {
+        if (!parts.some((p) => p.name === f.name)) parts.push({ name: f.name, label: f.label ?? f.name, file: f.file, kept: true });
+    }
+    const failed = parts.filter((p) => p.failed);
     if (!changed) {
-        onLine('Nothing has changed since the last backup, so nothing was written.');
-        return { target: target.where, changed: false };
+        onLine(failed.length ? 'Nothing else had changed.' : 'Nothing has changed since the last backup, so nothing was written.');
+    } else {
+        await helper(target, [], ['finish', target.dest, target.uid, target.gid], {
+            input: JSON.stringify({ readme: readme(target, parts.filter((p) => p.file)) }),
+        });
+        if (target.kind === 'nextcloud') {
+            onLine('Letting Nextcloud know about the new files...');
+            await occ(['files:scan', `--path=/${target.user}/files/${NC_FOLDER}`]).catch((err) => onLine(`Nextcloud did not rescan the folder: ${briefly(err)}`));
+        }
+        onLine(`Done, in ${target.where}.`);
     }
-    const manifest = { version: 1, madeAt: new Date().toISOString(), salt, verifier: verifier(pass, salt), iterations: 600000, files };
-    await helper(target, [], ['finish', target.dest, target.uid, target.gid], { input: JSON.stringify({ manifest, readme: readme(target, files) }) });
-    if (target.kind === 'nextcloud') {
-        onLine('Letting Nextcloud know about the new files...');
-        await occ(['files:scan', `--path=/${target.user}/files/${NC_FOLDER}`]).catch((err) => onLine(`Nextcloud did not rescan the folder: ${err.message}`));
+    if (failed.length) throw new BackupError(`${failed.map((p) => p.label).join(', ')} could not be saved this time; the copies from before are kept.`, 500);
+    return { target: target.where, changed };
+}
+
+const briefly = (err) => String(err?.stderr || err?.message || err).trim().split('\n').filter(Boolean).pop()?.slice(0, 300) ?? 'unknown error';
+
+/* A folder or volume, paused around if it needs to be, tried twice: a live folder can change under tar once. */
+async function packFolder(target, src, extra, prev, pass) {
+    for (let attempt = 1; ; attempt++) {
+        let paused = false;
+        try {
+            if (src.pause) {
+                const st = await stateOf(src.pause);
+                if (st.paused) await docker(['unpause', src.pause], { timeoutMs: 60_000 });
+                if (st.running) {
+                    paused = true;
+                    await docker(['pause', src.pause], { timeoutMs: 60_000 });
+                }
+            }
+            const { stdout } = await helper(target, extra, ['pack', src.name, target.dest, prev], { env: { BACKUP_PASSPHRASE: pass } });
+            return JSON.parse(stdout);
+        } catch (err) {
+            if (attempt >= 2) throw err;
+        } finally {
+            if (paused) await docker(['unpause', src.pause], { timeoutMs: 60_000 }).catch(() => {});
+        }
     }
-    onLine(`Done: ${files.length} parts in ${target.where}.`);
-    return { target: target.where, changed: true, files: files.length };
+}
+
+/* Nextcloud's database, streamed from mariadb-dump straight into the encrypted part: never on disk in the clear. */
+async function packDump(target, src, env, prev, pass, onLine) {
+    if (!(await stateOf('quickstart-home-nextcloud-db')).running) return null;
+    onLine('Dumping Nextcloud’s database...');
+    const dump = spawnLive('docker', [
+        'exec', 'quickstart-home-nextcloud-db', 'sh', '-c',
+        'MYSQL_PWD="$MARIADB_ROOT_PASSWORD" exec mariadb-dump -uroot --single-transaction --skip-dump-date --databases "$MARIADB_DATABASE"',
+    ]);
+    let result;
+    try {
+        const { stdout } = await helper(target, env, ['pack-stdin', src.name, target.dest, prev], { env: { BACKUP_PASSPHRASE: pass }, input: dump.child.stdout });
+        result = JSON.parse(stdout);
+    } finally {
+        if (dump.child.exitCode === null) dump.child.kill('SIGTERM');
+    }
+    const { code, stderr } = await dump.done;
+    if (code !== 0) throw new Error(`the dump failed: ${stderr.trim().split('\n').pop() || `exit ${code}`}`);
+    return result;
 }
 
 /** Remembers how a run went, for the page. */
@@ -366,15 +469,13 @@ export async function setNightly({ enabled, anchor, tz }) {
         if (!drives.some((d) => d.path === anchor)) throw new BackupError('Pick a drive that is plugged in.');
         if (!passphraseSet()) throw new BackupError('Set a backup passphrase first.', 409);
     }
-    let zone = 'UTC';
+    const zone = String(tz || '');
     try {
-        if (tz) {
-            Intl.DateTimeFormat('en-US', { timeZone: tz });
-            zone = tz;
-        }
+        Intl.DateTimeFormat('en-US', { timeZone: zone });
     } catch {
-        zone = 'UTC';
+        throw new BackupError('This browser did not say which time zone it is in, so 3 AM could not be worked out.');
     }
+    if (!zone) throw new BackupError('This browser did not say which time zone it is in, so 3 AM could not be worked out.');
     c.nightly = { enabled: Boolean(enabled), anchor: enabled ? anchor : c.nightly.anchor, tz: zone };
     saveConfig(c);
     return status();
@@ -393,10 +494,12 @@ function localNow(tz) {
 }
 
 /*
- * 3 AM where the family is, once a night. Checked every minute; a night the
+ * 3 AM where the family is, once a night: the date it ran is kept, so the
+ * hour coming round twice (the clocks going back) runs it once. A night the
  * machine was off is simply missed, rather than run at breakfast.
  */
 export function startNightly(log, startJob) {
+    unpauseStale(log).catch(() => {});
     const tick = () => {
         try {
             const c = loadConfig();
