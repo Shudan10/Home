@@ -221,7 +221,6 @@ function showApp() {
     // whichever entry starts active so it is not stale on first paint.
     $('page-title').textContent =
         document.querySelector('.nav-item.active .label')?.textContent ??
-        document.querySelector('.sys-item.active .sys-label')?.textContent ??
         'Overview';
     restorePlace();
     resumeUpdateScreen();
@@ -267,13 +266,6 @@ function selectTab(name) {
         item.closest('.nav-row')?.classList.toggle('active', active);
         if (active) title = el('.label', item).textContent;
     }
-    // The System screens live in the top banner rather than the sidebar, so
-    // they carry their own highlight and their own name for the heading.
-    for (const item of document.querySelectorAll('.sys-item')) {
-        const active = item.dataset.tab === name;
-        item.classList.toggle('active', active);
-        if (active) title = el('.sys-label', item).textContent;
-    }
     for (const tab of document.querySelectorAll('.tab')) {
         tab.classList.toggle('active', tab.id === `tab-${name}`);
     }
@@ -301,7 +293,7 @@ function selectTab(name) {
     rememberPlace();
 }
 
-for (const item of document.querySelectorAll('.nav-item, .sys-item')) {
+for (const item of document.querySelectorAll('.nav-item')) {
     item.addEventListener('click', () => selectTab(item.dataset.tab));
 }
 

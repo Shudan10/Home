@@ -1857,38 +1857,14 @@ main {
 }
 .update-banner-actions { display: flex; gap: 8px; }
 
-/* ------------------------------------------- topbar system screens ------- */
-/* All logs, the Update Queue and Global settings sit in the top banner on
-   every page. They used to be a sidebar group, which meant opening the menu
-   and leaving the page you were on to look at a log or check what is building. */
-
-.topbar-sys { display: flex; align-items: center; gap: 2px; margin-left: auto; }
-
-.topbar-sys .sys-item {
-    position: relative;
-    display: inline-flex;
-    align-items: center;
-    gap: 7px;
-    height: 36px;
-    padding: 0 11px;
-    margin: 0;
-    background: transparent;
-    border: 1px solid transparent;
-    border-radius: 8px;
-    color: var(--muted);
-    font: inherit;
-    font-size: 13px;
-    font-weight: 600;
-    cursor: pointer;
-}
-.topbar-sys .sys-item:hover { background: var(--panel-2); color: var(--text); }
-.topbar-sys .sys-item.active { background: var(--panel-2); color: var(--accent); border-color: var(--line); }
-.topbar-sys .sys-item svg { width: 19px; height: 19px; stroke-width: 1.8; }
-.topbar-sys .sys-label { white-space: nowrap; }
+/* ------------------------------------------------- the queue's count ---- */
+/* Beside Update Queue in the sidebar: how many updates are waiting or running. */
 
 .nav-count {
+    flex: 0 0 auto;
     min-width: 19px;
     padding: 1px 6px;
+    margin-right: 4px;
     border-radius: 999px;
     background: var(--accent);
     color: var(--on-accent, #fff);
@@ -1897,16 +1873,10 @@ main {
     text-align: center;
     line-height: 1.5;
 }
-.topbar-sys .nav-count { position: absolute; top: -5px; right: -5px; }
-
-/* Named buttons need room; when there is none, the icons alone say the same. */
-@media (max-width: 1100px) {
-    .topbar-sys .sys-label { display: none; }
-    .topbar-sys .sys-item { padding: 0 9px; }
-}
+.nav-item { position: relative; }
+/* With the sidebar collapsed to icons, the count sits on the icon's corner. */
+.sidebar.collapsed .nav-item .nav-count { position: absolute; top: 1px; right: 4px; min-width: 16px; padding: 0 4px; font-size: 10px; }
 @media (max-width: 520px) {
-    .topbar-sys { gap: 0; }
-    .topbar-sys .sys-item { padding: 0 7px; }
     #page-title { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; min-width: 0; }
 }
 
