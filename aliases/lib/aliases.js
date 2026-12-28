@@ -84,7 +84,11 @@ export async function setDomain({ zoneId, subdomain }) {
     // forwarding mail, but out of this app's reach: it only manages its own
     // domain's. So the old ones have to go first.
     if (c.domain && c.domain !== domain && c.zoneId) {
-        const rules = await cf.listRules(c.token, c.zoneId).catch(() => []);
+        const rules = await cf.listRules(c.token, c.zoneId).catch((err) => {
+            // Not knowing is not "none": the old aliases would be left forwarding.
+            if (couldNotLook(err)) throw new AliasError(`Could not check @${c.domain} for aliases first: ${err.message} Try again in a moment.`, 409);
+            return [];
+        });
         const left = rules.filter((r) => String(r.name ?? '').startsWith(PREFIX) && ruleAddress(r)?.endsWith(`@${c.domain}`));
         if (left.length) {
             throw new AliasError(`There ${left.length === 1 ? 'is 1 alias' : `are ${left.length} aliases`} on @${c.domain}. Delete ${left.length === 1 ? 'it' : 'them'} before moving to another domain.`, 409);
@@ -257,11 +261,19 @@ export async function remove(address) {
 
 const EMAIL = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
 
+/*
+ * A Cloudflare error that says nothing about what is there: Cloudflare down or
+ * unreachable (502), or the token not allowed to look. Anything else (the
+ * domain not using Email Routing at all) does say: there are no rules.
+ */
+const couldNotLook = (err) => (err?.status ?? 502) >= 500 || /permission|reach|token/i.test(String(err?.message ?? ''));
+
 /** A real inbox mail can go to. Cloudflare emails it a link to click before it can be used. */
 export async function addInbox({ email, name }) {
     const c = configured();
     const e = String(email ?? '').trim();
-    if (!EMAIL.test(e) || e.length > 90) throw new AliasError('That is not an email address.');
+    // The length first: the pattern is slow on a very long string.
+    if (e.length > 90 || !EMAIL.test(e)) throw new AliasError('That is not an email address.');
     if (e.toLowerCase().endsWith(`@${c.domain}`)) throw new AliasError('An inbox has to be a real one, not an alias.');
     try {
         await cf.addAddress(c.token, c.accountId, e);
@@ -301,12 +313,16 @@ export async function removeInbox(email) {
         try {
             const rules = await cf.listRules(c.token, zone.id);
             using += rules.filter(forwardsTo).length;
-            const catchAll = await cf.catchAll(c.token, zone.id).catch(() => null);
+            const catchAll = await cf.catchAll(c.token, zone.id).catch((err) => {
+                if (couldNotLook(err)) throw err;
+                return null;
+            });
             if (catchAll?.enabled !== false && forwardsTo(catchAll)) using += 1;
         } catch (err) {
             // A domain that does not use Email Routing has no rules to find;
-            // one that could not be read at all is a reason to stop.
-            if (/permission|reach|token/i.test(err.message)) unread.push(zone.name);
+            // one that could not be read at all (Cloudflare down for a moment
+            // included) is a reason to stop, or mail to it would stop arriving.
+            if (couldNotLook(err)) unread.push(zone.name);
         }
     }
     if (using) throw new AliasError(`${using} ${using === 1 ? 'rule forwards' : 'rules forward'} to it. Move or delete ${using === 1 ? 'it' : 'them'} first.`);

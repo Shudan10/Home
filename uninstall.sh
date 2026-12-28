@@ -387,14 +387,19 @@ remove_install_dir() {
         [ -e "$STACK_DIR/$item" ] || [ -L "$STACK_DIR/$item" ] || continue
         remove_path "${STACK_DIR:?}/$item"
     done
-    if [ "$KEEP_DATA" != "1" ] && [ -e "$STACK_DIR/conf" ]; then remove_path "${STACK_DIR:?}/conf"; fi
+    # What the panel writes there itself: settings, job logs, pre-restore copies.
+    if [ "$KEEP_DATA" != "1" ]; then
+        for item in conf logs restore-safety; do
+            [ -e "$STACK_DIR/$item" ] && remove_path "${STACK_DIR:?}/$item"
+        done
+    fi
     if [ "${#LEFT[@]}" -gt "$before" ]; then
         warn "Left .env and docker-compose.yml in $STACK_DIR, so running this again still finds the install."
         return 0
     fi
     remove_path "${STACK_DIR:?}/docker-compose.yml"
     if [ "$KEEP_DATA" = "1" ]; then
-        ok "kept $STACK_DIR/.env and $STACK_DIR/conf"
+        ok "kept $STACK_DIR/.env, conf/, logs/ and restore-safety/"
         return 0
     fi
     remove_path "${STACK_DIR:?}/.env"

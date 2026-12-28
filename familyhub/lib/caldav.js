@@ -83,8 +83,16 @@ const decodeEntities = (s) =>
         return Number.isFinite(code) && code <= 0x10ffff ? String.fromCodePoint(code) : m;
     });
 
+// Characters XML 1.0 does not allow at all, escaped or not. One of them (a
+// spreadsheet's line break in an imported contact, say) made the whole sync
+// response unreadable to the phone, so they are dropped on the way out.
+// eslint-disable-next-line no-control-regex
+const NOT_XML = /[\u0000-\u0008\u000B\u000C\u000E-\u001F\uFFFE\uFFFF]/g;
+
 export const esc = (s) =>
-    String(s).replace(/[<>&"]/g, (c) => ({ '<': '&lt;', '>': '&gt;', '&': '&amp;', '"': '&quot;' })[c]);
+    String(s)
+        .replace(NOT_XML, '')
+        .replace(/[<>&"]/g, (c) => ({ '<': '&lt;', '>': '&gt;', '&': '&amp;', '"': '&quot;' })[c]);
 
 /**
  * A request body as an element tree with namespaces resolved: { ns, name,

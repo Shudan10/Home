@@ -37,7 +37,9 @@ class JobRunner extends EventEmitter {
 
     /** Whether the running job, or one waiting, said it works on `app`. */
     touches(app) {
-        return (this.busy && this.current.app === app) || this.queue.some(({ job }) => job.app === app);
+        // A job can name one app, or several (a restore of more than one part).
+        const names = (job) => (Array.isArray(job.app) ? job.app.includes(app) : job.app === app);
+        return (this.busy && names(this.current)) || this.queue.some(({ job }) => names(job));
     }
 
     /** Everything asked for and not yet finished, in the order it will run. */
@@ -56,9 +58,13 @@ class JobRunner extends EventEmitter {
      * app the job works on, so timers that touch that app can stay out of its
      * way.
      */
-    start(name, fn, { key = null, app = null, noCancel: mustFinish = false } = {}) {
+    start(name, fn, { key = null, app = null, noCancel: mustFinish = false, queued: inQueue = false } = {}) {
         const asked = requestContext.getStore();
-        const queued = asked?.queued === true;
+        // Watched in the Update Queue rather than in the overlay: asked for so
+        // by the page, or by the caller for work that runs a long time on its
+        // own (backups, restores) and must not hold the whole screen when the
+        // page is reloaded meanwhile.
+        const queued = asked?.queued === true || inQueue === true;
         // Some jobs have to run to the end once they start -- uninstalling is
         // the one that matters. They can still be dropped while they wait.
         const noCancel = asked?.noCancel === true || mustFinish === true;

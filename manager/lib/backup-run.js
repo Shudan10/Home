@@ -171,6 +171,12 @@ async function encryptInto(dest, name, file, input, { passphrase, hashContent = 
     const partial = path.join(dest, `.${file}.partial`);
     const fd = openOwn(partial);
     const out = fs.createWriteStream(null, { fd });
+    // Listened for from the start: the file can close (or fail, a full drive)
+    // before the source has said it is done, and a late listener misses it.
+    const closed = new Promise((resolve, reject) => {
+        out.on('close', resolve);
+        out.on('error', reject);
+    });
     const salt = crypto.randomBytes(8);
     const { key, iv } = keyFor(passphrase, salt);
     out.write(Buffer.concat([Buffer.from('Salted__'), salt]));
@@ -179,10 +185,7 @@ async function encryptInto(dest, name, file, input, { passphrase, hashContent = 
     const cipher = crypto.createCipheriv('aes-256-cbc', key, iv);
     input.pipe(cipher).pipe(out);
     const status = await done();
-    await new Promise((resolve, reject) => {
-        out.on('close', resolve);
-        out.on('error', reject);
-    });
+    await closed;
     if (status) {
         fs.rmSync(partial, { force: true });
         fail(status);
@@ -225,7 +228,12 @@ async function pack(name, dest, previous) {
     const passphrase = passphraseOrFail();
     guardDrive();
     ensureDest(dest);
-    const roots = process.env.INCLUDE ? process.env.INCLUDE.split('\n').filter(Boolean) : [''];
+    // Only the folders that are there: tar fails the whole part on one that is
+    // not (Nextcloud makes an account's avatar and theming folders only once
+    // they are used), and a part missing a folder it never had is complete.
+    const wanted = process.env.INCLUDE ? process.env.INCLUDE.split('\n').filter(Boolean) : [''];
+    const roots = wanted.filter((r) => !r || fs.existsSync(path.join('/src', r)));
+    if (!roots.length) fail(`There is nothing to back up for ${name} yet.`);
     const excludes = (process.env.EXCLUDE || '').split('\n').filter(Boolean);
     const { fingerprint: fp, bytes } = fingerprint(roots, excludes);
     const file = `${name}.tar.gz.enc`;
@@ -268,13 +276,25 @@ async function packStdin(name, dest, previous) {
     const file = `${name}.sql.gz.enc`;
     const gzip = createGzip({ level: 6 });
     let seen = 0;
-    process.stdin.on('data', (d) => (seen += d.length));
+    let tail = '';
+    process.stdin.on('data', (d) => {
+        seen += d.length;
+        tail = (tail + d.toString('latin1')).slice(-512);
+    });
     process.stdin.pipe(gzip);
     const result = await encryptInto(dest, name, file, gzip, {
         passphrase,
         hashContent: true,
         previous,
-        done: () => new Promise((resolve) => gzip.on('end', () => resolve(seen ? null : 'The database dump was empty, so the last one was kept.'))),
+        // A dump cut off part way (the database restarted, the panel was
+        // restarted mid-run) ends without mariadb-dump's last line, and is
+        // never put in place of the last whole one.
+        done: () =>
+            new Promise((resolve) =>
+                gzip.on('end', () =>
+                    resolve(!seen ? 'The database dump was empty, so the last one was kept.' : DUMP_END.test(tail) ? null : 'The database dump did not finish, so the last one was kept.'),
+                ),
+            ),
     });
     if (!result.skipped) noteInManifest(dest, entryFor(name, file, result.fingerprint, result.size, passphrase));
     process.stdout.write(JSON.stringify({ name, file, skipped: result.skipped, size: result.size }));
@@ -323,6 +343,8 @@ function decryptStream(file) {
 }
 
 const isSql = (file) => file.endsWith('.sql.gz.enc');
+// mariadb-dump's last line: a dump without it was cut off.
+const DUMP_END = /-- Dump completed/;
 
 /* Read all the way through before anything is replaced: a damaged part, or the wrong passphrase, fails here. */
 async function check(file) {
@@ -330,9 +352,13 @@ async function check(file) {
     if (isSql(file)) {
         const gz = plain.pipe(createGunzip());
         let n = 0;
-        gz.on('data', (d) => (n += d.length));
+        let tail = '';
+        gz.on('data', (d) => {
+            n += d.length;
+            tail = (tail + d.toString('latin1')).slice(-512);
+        });
         await new Promise((resolve, reject) => {
-            gz.on('end', resolve);
+            gz.on('end', () => (DUMP_END.test(tail) ? resolve() : reject(new Error('That database dump is incomplete: it was cut off when it was made, so it is not put back.'))));
             gz.on('error', () => reject(new Error('That part could not be read: it is damaged, or the passphrase is not the one it was made with.')));
             plain.on('error', () => reject(new Error('That part could not be read: the passphrase is not the one it was made with.')));
         });
@@ -353,7 +379,10 @@ const safeRel = (r) => !r.split('/').includes('..') && !r.startsWith('/');
 /* What /target holds now, as <folder>/<name>.tar.gz, before it is replaced. */
 async function safety(name, folder) {
     if (!/^[a-z0-9-]+$/.test(name)) fail('Bad part name.');
-    fs.mkdirSync(folder, { recursive: true });
+    // Only for the person it belongs to: these hold the app's data, and the
+    // panel's .env with every secret in it, unencrypted.
+    process.umask(0o077);
+    fs.mkdirSync(folder, { recursive: true, mode: 0o700 });
     const present = roots().filter((r) => safeRel(r) && fs.existsSync(path.join('/target', r)));
     if (!present.length) {
         process.stdout.write(JSON.stringify({ ok: true, empty: true }));

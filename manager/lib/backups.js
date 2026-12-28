@@ -477,7 +477,6 @@ export function setNextcloudUser(user) {
 }
 
 export async function setNightly({ enabled, anchor, tz }) {
-    const c = loadConfig();
     if (enabled) {
         const drives = await listDrives();
         if (!drives.some((d) => d.path === anchor)) throw new BackupError('Pick a drive that is plugged in.');
@@ -490,6 +489,9 @@ export async function setNightly({ enabled, anchor, tz }) {
         throw new BackupError('This browser did not say which time zone it is in, so 3 AM could not be worked out.');
     }
     if (!zone) throw new BackupError('This browser did not say which time zone it is in, so 3 AM could not be worked out.');
+    // Read after the drive check, which can take seconds: a 3 AM run or a
+    // finished backup saved meanwhile is not written back over.
+    const c = loadConfig();
     c.nightly = { enabled: Boolean(enabled), anchor: enabled ? anchor : c.nightly.anchor, tz: zone };
     saveConfig(c);
     return status();
@@ -531,6 +533,15 @@ async function sourceOf(where) {
     const mounts = t.kind === 'nextcloud' ? vol('quickstart-home-nextcloud-data', '/ncdata', true) : [...bind(where.anchor, '/dest-root', true), ...bind('/', '/host', true)];
     return { ...t, mounts, env: t.kind === 'drive' ? ['-e', 'DEST_GUARD=1'] : [] };
 }
+
+/*
+ * .env keys that belong to this machine rather than to the backup: kept as
+ * they are when the panel's settings are put back. Where the install is and
+ * how it is reached, the passwords Nextcloud's database volume was created
+ * with (MariaDB reads them only when it first starts), and the passphrase
+ * these backups are made with now.
+ */
+const MACHINE_KEYS = ['STACK_DIR', 'GUI_PORT', 'MANAGER_BIND', 'NEXTCLOUD_DB_PASSWORD', 'NEXTCLOUD_DB_ROOT_PASSWORD', 'BACKUP_PASSPHRASE'];
 
 /* The passphrase to restore with: the one typed in, or the panel's own. */
 const restorePass = (typed) => (String(typed ?? '').length >= 12 ? String(typed) : passphrase());
@@ -593,7 +604,11 @@ export async function restoreFrom(src, pass, names, onLine = () => {}, { plans =
     const chosen = [...new Set(names)].map((n) => (m.files ?? []).find((f) => f.name === n)).filter(Boolean);
     if (!chosen.length) throw new BackupError('Pick at least one part to put back.');
     for (const f of chosen) {
-        if (!plans[f.name]) throw new BackupError(`This panel does not know how to put back ${f.label ?? f.name}.`);
+        const plan = plans[f.name];
+        if (!plan) throw new BackupError(`This panel does not know how to put back ${f.label ?? f.name}.`);
+        // The file is the one this part is always saved as: a manifest edited
+        // by hand cannot point one part at another's file, or out of the folder.
+        if (f.file !== `${f.name}${plan.dump ? '.sql.gz.enc' : '.tar.gz.enc'}`) throw new BackupError(`${f.label ?? f.name} in that backup is not the file it should be. Nothing was put back.`);
         if (!(f.vsalt && f.verifier === verifier(pass, f.vsalt))) throw new BackupError(`The passphrase does not open ${f.label ?? f.name}. Nothing was put back.`);
     }
     const when = new Date().toISOString().slice(0, 19).replace(/[:T]/g, '-');
@@ -608,21 +623,33 @@ export async function restoreFrom(src, pass, names, onLine = () => {}, { plans =
         onLine(`  Checking ${f.label ?? f.name}...`);
         await helper(src, penv, ['check', `${src.dest}/${f.file}`], { env });
     }
-
-    let restartPanel = false;
-    for (const f of chosen.sort((a, b) => (a.name === 'panel') - (b.name === 'panel'))) {
+    for (const f of chosen) {
         const plan = plans[f.name];
-        const label = f.label ?? f.name;
-        onLine(`${label}:`);
-        if (plan.dump) {
-            if (!(await stateOf(plan.db)).running) throw new BackupError('Nextcloud’s database is not running, so its backup cannot go back in. Start Nextcloud first.', 409);
-            const stopped = await stopFor(plan.stop, onLine);
-            try {
+        if (plan.dump && !(await stateOf(plan.db)).running) throw new BackupError('Nextcloud’s database is not running, so its backup cannot go back in. Start Nextcloud first.', 409);
+        if (plan.volume && !(await volumeExists(plan.volume))) throw new BackupError(`${f.label ?? f.name} is not installed here. Install it first, then put its backup back.`, 409);
+    }
+
+    // Every app involved is stopped once, all its parts go back, and it is
+    // started once at the end: Nextcloud never runs with its settings put back
+    // and its database not yet, or the other way round. The database goes
+    // first, the panel's own settings last.
+    const order = (f) => (plans[f.name].dump ? 0 : plans[f.name].panel ? 2 : 1);
+    chosen.sort((a, b) => order(a) - order(b));
+    const stopped = await stopFor([...new Set(chosen.flatMap((f) => plans[f.name].stop ?? []))], onLine);
+    const safetyLocal = path.join(CONF_DIR, '..', SAFETY_DIR, when);
+    let restartPanel = false;
+    let nextcloudTouched = false;
+    try {
+        for (const f of chosen) {
+            const plan = plans[f.name];
+            const label = f.label ?? f.name;
+            onLine(`${label}:`);
+            if (plan.dump) {
                 onLine('  Keeping a copy of the database as it is now...');
-                fs.mkdirSync(path.join(CONF_DIR, '..', SAFETY_DIR, when), { recursive: true });
+                fs.mkdirSync(safetyLocal, { recursive: true, mode: 0o700 });
                 // The database's own image has no gzip: dumped plain, copied out,
                 // and compressed here. A dump that fails stops the restore.
-                const kept = path.join(CONF_DIR, '..', SAFETY_DIR, when, 'nextcloud-database.sql');
+                const kept = path.join(safetyLocal, 'nextcloud-database.sql');
                 try {
                     await docker(['exec', plan.db, 'sh', '-c',
                         'MYSQL_PWD="$MARIADB_ROOT_PASSWORD" exec mariadb-dump -uroot --single-transaction --databases "$MARIADB_DATABASE" --result-file=/tmp/qsh-safety.sql'], { timeoutMs: 30 * 60_000 });
@@ -630,43 +657,52 @@ export async function restoreFrom(src, pass, names, onLine = () => {}, { plans =
                 } finally {
                     await docker(['exec', plan.db, 'rm', '-f', '/tmp/qsh-safety.sql'], { timeoutMs: 60_000 }).catch(() => {});
                 }
+                fs.chmodSync(kept, 0o600);
                 await run_('gzip', ['-f', kept]);
                 onLine('  Putting the database back...');
                 const out = spawnLive('docker', ['run', '--rm', '-i', '--network', 'none', ...src.mounts, ...src.env, ...penv, IMAGE, 'node', '/app/lib/backup-run.js', 'decrypt', `${src.dest}/${f.file}`], { env });
                 await docker(['exec', '-i', plan.db, 'sh', '-c', 'MYSQL_PWD="$MARIADB_ROOT_PASSWORD" exec mariadb -uroot'], { timeoutMs: 60 * 60_000, input: out.child.stdout });
                 const { code, stderr } = await out.done;
                 if (code !== 0) throw new Error(stderr.trim().split('\n').pop() || `decrypt exited ${code}`);
-            } finally {
-                await startAgain(stopped, onLine);
+                nextcloudTouched = true;
+                onLine('  Back.');
+                continue;
             }
-            onLine('  Back.');
-            continue;
-        }
-        if (plan.panel) {
-            restartPanel = true;
-            const extra = [...bind(STACK_HOST, '/target'), ...bind(STACK_HOST, '/safety-root'), '-e', 'INCLUDE=.env\nconf'];
-            await helper(src, extra, ['safety', f.name, `/safety-root/${SAFETY_DIR}/${when}`]);
-            // Over what is there, not cleared first: settings made since the
-            // backup that it does not name (the backups' own) are kept.
-            await helper(src, [...extra, ...penv, '-e', 'NOWIPE=1'], ['restore', `${src.dest}/${f.file}`], { env });
-            onLine('  Back. The panel restarts on them at the end.');
-            continue;
-        }
-        if (!(await volumeExists(plan.volume))) throw new BackupError(`${label} is not installed here. Install it first, then put its backup back.`, 409);
-        let include = plan.include ?? [];
-        if (plan.appdata) include = [...include, ...(await appdataIncludes(src, plan.appdata))];
-        const extra = [...vol(plan.volume, '/target'), ...bind(STACK_HOST, '/safety-root')];
-        if (include.length) extra.push('-e', `INCLUDE=${include.join('\n')}`);
-        const stopped = await stopFor(plan.stop, onLine);
-        try {
+            if (plan.panel) {
+                restartPanel = true;
+                // This machine's own: where it is installed, how it is reached,
+                // and the passwords its database volume was made with. A backup
+                // put back onto another machine (or another folder) brings its
+                // own, and the panel would come back pointing at a folder that
+                // is not there, or Nextcloud at a password its database does not have.
+                const here = readEnvFile();
+                const keep = Object.fromEntries(MACHINE_KEYS.filter((k) => here[k] !== undefined).map((k) => [k, here[k]]));
+                const extra = [...bind(STACK_HOST, '/target'), ...bind(STACK_HOST, '/safety-root'), '-e', 'INCLUDE=.env\nconf'];
+                await helper(src, extra, ['safety', f.name, `/safety-root/${SAFETY_DIR}/${when}`]);
+                // Over what is there, not cleared first: settings made since the
+                // backup that it does not name (the backups' own) are kept.
+                await helper(src, [...extra, ...penv, '-e', 'NOWIPE=1'], ['restore', `${src.dest}/${f.file}`], { env });
+                updateEnvFile(keep);
+                onLine('  Back. The panel restarts on them at the end.');
+                continue;
+            }
+            let include = plan.include ?? [];
+            if (plan.appdata) include = [...include, ...(await appdataIncludes(src, plan.appdata))];
+            const extra = [...vol(plan.volume, '/target'), ...bind(STACK_HOST, '/safety-root')];
+            if (include.length) extra.push('-e', `INCLUDE=${include.join('\n')}`);
             onLine('  Keeping a copy of what is there now...');
             await helper(src, extra, ['safety', f.name, `/safety-root/${SAFETY_DIR}/${when}`]);
             onLine('  Putting it back...');
             await helper(src, [...extra, ...penv], ['restore', `${src.dest}/${f.file}`], { env });
-        } finally {
-            await startAgain(stopped, onLine);
+            if (plan.volume === 'quickstart-home-nextcloud-data') nextcloudTouched = true;
+            onLine('  Back.');
         }
-        onLine('  Back.');
+        // Nextcloud's file locks and cache are about what was there before.
+        if (nextcloudTouched && (await stateOf('quickstart-home-nextcloud-redis')).running) {
+            await docker(['exec', 'quickstart-home-nextcloud-redis', 'redis-cli', 'FLUSHALL'], { timeoutMs: 60_000 }).catch(() => {});
+        }
+    } finally {
+        await startAgain(stopped, onLine);
     }
     onLine(`Done. What was there before is in ${safetyHost}.`);
     return { restartPanel, safety: safetyHost };
@@ -686,13 +722,13 @@ function checkedZone(tz) {
 
 /** Every night at 3 AM into an account's QSH Backup folder in Nextcloud. */
 export async function setNightlyNextcloud({ enabled, user, tz }) {
-    const c = loadConfig();
     const zone = checkedZone(tz);
     if (enabled) {
         if (!passphraseSet()) throw new BackupError('Set a backup passphrase first.', 409);
         const users = await nextcloudUsers();
         if (!users.some((u) => u.id === user)) throw new BackupError('Pick one of the Nextcloud accounts (Nextcloud has to be running).');
     }
+    const c = loadConfig(); // after the account check, as in setNightly
     c.nightlyNextcloud = { enabled: Boolean(enabled), user: enabled ? user : c.nightlyNextcloud.user, tz: zone };
     if (enabled) c.nextcloudUser = user;
     saveConfig(c);

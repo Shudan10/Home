@@ -185,7 +185,14 @@ route('POST', /^\/api\/aliases$/, async (req, res) => {
     sendJson(res, 201, { alias });
 });
 
-const param = (m) => decodeURIComponent(m[1]);
+// A malformed escape (%E0) is a bad address, not a server fault.
+const param = (m) => {
+    try {
+        return decodeURIComponent(m[1]);
+    } catch {
+        return '';
+    }
+};
 
 route('PUT', /^\/api\/aliases\/([^/]+)$/, async (req, res, m) => {
     const body = await readBody(req);

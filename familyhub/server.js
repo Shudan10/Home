@@ -13,6 +13,7 @@ import {
     isPrivateAddress,
     issueSession,
     loginRetryAfter,
+    clientRetryAfter,
     noteLoginAttempt,
     noteLoginSuccess,
     passwordUnusable,
@@ -902,12 +903,18 @@ async function davAuthorised(req) {
     // Counted apart from the sign-in page (see the buckets in lib/auth.js):
     // a phone still holding an old password must not lock the website out.
     const client = clientAddress(req);
-    if (loginRetryAfter(client, Date.now(), 'dav') > 0) return 'throttled';
+    // A client over its own limit waits. One that is not, while the overall
+    // cap is full, still has its password checked, and is let in when it is
+    // right: otherwise anyone could stop every phone in the house syncing just
+    // by sending wrong passwords from a handful of addresses. Each of those is
+    // still held to five tries a quarter of an hour.
+    if (clientRetryAfter(client, Date.now(), 'dav') > 0) return 'throttled';
+    const capped = loginRetryAfter(client, Date.now(), 'dav') > 0;
     const attempt = noteLoginAttempt(client, Date.now(), 'dav');
     if (!(await verifyPassword(password))) {
         log('failed calendar account sign-in from', client);
         await new Promise((r) => setTimeout(r, 500));
-        return false;
+        return capped ? 'throttled' : false;
     }
     noteLoginSuccess(client, attempt, 'dav');
     davGood = { digest, until: Date.now() + DAV_REMEMBER_MS };

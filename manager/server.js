@@ -909,6 +909,7 @@ route('POST', /^\/api\/panel\/port$/, async (req, res) => {
         });
     }
 
+    if (refuseWhileWorking(res)) return;
     updateEnvFile({ GUI_PORT: String(wanted) });
     await selfservice.restartManager();
     sendJson(res, 202, { ok: true, port: wanted, restarting: true });
@@ -1094,7 +1095,7 @@ function startBackup(where, kind, label, { nightly = false } = {}) {
             backups.record(kind, { ok: false, error: err.message });
             throw err;
         }
-    }, { key: `backup:${where.kind}:${where.anchor ?? where.user ?? ''}` });
+    }, { key: `backup:${where.kind}:${where.anchor ?? where.user ?? ''}`, queued: true });
 }
 
 backupRoute('GET', /^\/api\/backups$/, async (req, res) => sendJson(res, 200, { ...backups.status(), sources: backups.sourceLabels() }));
@@ -1138,6 +1139,31 @@ backupRoute('POST', /^\/api\/backups\/inspect$/, async (req, res) => {
  * Puts chosen parts back. Typed confirmation, as for uninstalling: this
  * replaces live data (a copy of which is kept first).
  */
+// Which app each backup part belongs to, as the job queue names them.
+const RESTORE_APPS = {
+    'nextcloud-database': 'nextcloud',
+    'nextcloud-config': 'nextcloud',
+    jellyfin: 'jellyfin',
+    'family-hub': 'mealplan',
+    'email-aliases': 'aliases',
+    passwords: 'passwords',
+    'passwords-certificate': 'passwords',
+    mullvad: 'tailscale',
+    panel: 'panel',
+};
+
+/*
+ * The panel restarting itself (an update, a new port, a password set or
+ * cleared) recreates the container every job runs in. With a backup or a
+ * restore under way that cuts it off part way -- a database half imported,
+ * apps left stopped -- so it waits until the queue is empty.
+ */
+function refuseWhileWorking(res) {
+    if (!jobs.busy && !jobs.pending.length) return false;
+    fail(res, 409, 'Something is still running in the Update Queue. Try again once it has finished: the panel restarting now would cut it off part way.');
+    return true;
+}
+
 backupRoute('POST', /^\/api\/backups\/restore$/, async (req, res) => {
     const body = await readBody(req);
     if (String(body.confirm ?? '') !== 'RESTORE') return fail(res, 400, 'Type RESTORE to confirm.');
@@ -1145,12 +1171,17 @@ backupRoute('POST', /^\/api\/backups\/restore$/, async (req, res) => {
     if (!parts.length) return fail(res, 400, 'Pick at least one part to put back.');
     const where = backupWhere(body);
     const job = jobs.start(`Restore from ${where.kind === 'nextcloud' ? 'Nextcloud' : where.anchor.split('/').pop()}`, async (onLine) => {
+        // A vault download under way has Vaultwarden stopped and its volume open.
+        if (parts.some((p) => RESTORE_APPS[p] === 'passwords')) await vault.waitForBackup(onLine);
         const r = await backups.restore(where, body.passphrase, parts, onLine);
         if (r.restartPanel) {
             onLine('Restarting the panel on its restored settings. This page comes back in a moment.');
             await selfservice.restartManager();
         }
-    }, { key: 'backup-restore' });
+    // Not cancellable: stopped half way, an app would be left part restored.
+    // Named for every app it works on, so their timers and downloads wait.
+    // No merge key: two restores, each confirmed on its own, are two restores.
+    }, { app: [...new Set(parts.map((p) => RESTORE_APPS[p]).filter(Boolean))], noCancel: true, queued: true });
     sendJson(res, 202, { ok: true, jobId: job.id });
 });
 
@@ -1201,7 +1232,7 @@ route('POST', /^\/api\/tunnel\/connector\/update$/, async (req, res) => {
             }
         }
         await updates.checkConnector().catch(() => {});
-    }, { key: 'tunnel-connector-update' });
+    }, { key: 'tunnel-connector-update', queued: true });
     sendJson(res, 202, { ok: true, jobId: job.id });
 });
 
@@ -1491,6 +1522,7 @@ route('POST', /^\/api\/auth\/password$/, async (req, res) => {
                 details: ['Anything on your network can reach it, and it holds the Docker socket.'],
             });
         }
+        if (refuseWhileWorking(res)) return;
         updateEnvFile({ ADMIN_PASSWORD_HASH: '' });
         await selfservice.restartManager();
         return sendJson(res, 202, { ok: true, cleared: true, restarting: true });
@@ -1500,6 +1532,7 @@ route('POST', /^\/api\/auth\/password$/, async (req, res) => {
     if (password.length < 8) return fail(res, 400, 'Use at least 8 characters.');
     if (password.length > 200) return fail(res, 400, 'That is longer than 200 characters.');
 
+    if (refuseWhileWorking(res)) return;
     updateEnvFile({ ADMIN_PASSWORD_HASH: hashPassword(password) });
     await selfservice.restartManager();
     sendJson(res, 202, { ok: true, restarting: true });
@@ -1671,6 +1704,7 @@ route('GET', /^\/api\/system\/panel-update\/log$/, async (req, res, match, url) 
 
 route('POST', /^\/api\/system\/panel-update$/, async (req, res) => {
     const body = await readBody(req);
+    if (refuseWhileWorking(res)) return;
     try {
         const started = await selfservice.updatePanel({
             repo: String(body.repo || selfservice.STACK_REPO).trim(),

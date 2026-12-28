@@ -189,6 +189,11 @@ const REF_RE = /^(?!.*\.\.)[A-Za-z0-9._/-]{1,120}$/;
 // old proxy/ directory from before the tunnel is left where it is, for the
 // same reason -- it may hold certificates somebody wants to keep.
 const CODE_ITEMS = ['docker-compose.yml', 'manager', 'nextcloud', 'familyhub', 'aliases', 'vault', 'uninstall.sh', 'dev.sh', 'README.md'];
+// Everything Remove everything takes from the install folder besides .env and
+// docker-compose.yml: the code, the old proxy/ from before the tunnel, and what
+// the panel itself writes there (settings, job logs, pre-restore copies).
+// Kept in step with uninstall.sh.
+const OWN_ITEMS = ['manager', 'nextcloud', 'familyhub', 'aliases', 'vault', 'uninstall.sh', 'dev.sh', 'README.md', 'proxy', 'conf', 'logs', 'restore-safety'];
 
 const ghHeaders = {
     Accept: 'application/vnd.github+json',
@@ -751,12 +756,25 @@ done
 docker builder prune -f >/dev/null 2>&1 || true
 
 # The parent is mounted rather than the stack directory itself, because a bind
-# mount cannot delete its own mount point: mounted at itself, rm -rf empties the
-# directory but leaves it behind. Guarded exactly as uninstall.sh guards it, so
-# a directory that is not recognisably this install is never touched.
-if [ -f ${target}/docker-compose.yml ] || [ -f ${target}/.env ]; then
-  rm -rf ${target}
-  if [ -e ${target} ]; then keep ${sq(STACK_HOST)}; else echo "Removed "${HOST_Q}; fi
+# mount cannot delete its own mount point. Guarded and done exactly as
+# uninstall.sh does it: only a folder that is recognisably this install, and in
+# it only what the installer and the panel put there. Anything else in the
+# folder belongs to somebody else, and is listed and left alone -- installed
+# into a shared folder, a blanket rm -rf here would have taken all of it.
+t=${target}
+if grep -qs '^name:[[:space:]]*quickstart-home[[:space:]]*$' "$t/docker-compose.yml" ||
+   { [ ! -e "$t/docker-compose.yml" ] && grep -qs '^\\(STACK_DIR\\|GUI_PORT\\)=' "$t/.env"; }; then
+  for item in ${OWN_ITEMS.join(' ')}; do
+    [ -e "$t/$item" ] || [ -L "$t/$item" ] || continue
+    rm -rf "$t/$item" 2>/dev/null
+    [ -e "$t/$item" ] && keep ${sq(STACK_HOST)}"/$item"
+  done
+  rm -f "$t/docker-compose.yml" "$t/.env"
+  if rmdir "$t" 2>/dev/null; then
+    echo "Removed "${HOST_Q}
+  else
+    echo "Left in "${HOST_Q}", as the installer did not put them there: $(ls -A "$t" | tr '\\n' ' ')"
+  fi
 else
   echo ${HOST_Q}" does not look like a Quick Start Home install, so leaving it alone."
 fi

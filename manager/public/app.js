@@ -241,6 +241,8 @@ $('login-form').addEventListener('submit', async (event) => {
         await api('/api/login', { method: 'POST', body: { password: $('login-password').value } });
         $('login-password').value = '';
         showApp();
+        // As on a page opened already signed in.
+        loadUpdateBanner();
     } catch (e) {
         err.textContent = e.message;
         err.hidden = false;
@@ -249,7 +251,9 @@ $('login-form').addEventListener('submit', async (event) => {
 
 $('logout').addEventListener('click', async () => {
     await fetch('/api/logout', { method: 'POST' });
-    showLogin();
+    // Reloaded rather than hidden: nothing of the session (open streams, logs,
+    // the Nextcloud admin password on its page) stays behind the sign-in form.
+    location.reload();
 });
 
 // --------------------------------------------------------- navigation ---
@@ -3275,7 +3279,12 @@ const LOG_SIZE_STEP = 1.5;
 const logSizeKey = (view) => `${LOG_ZOOM_KEY}:${view}`;
 
 function logSize(view) {
-    const stored = Number(localStorage.getItem(logSizeKey(view)));
+    let stored = NaN;
+    try {
+        stored = Number(localStorage.getItem(logSizeKey(view)));
+    } catch {
+        /* storage blocked: the default size */
+    }
     return Number.isFinite(stored) && stored >= LOG_SIZE_MIN && stored <= LOG_SIZE_MAX ? stored : LOG_SIZE_DEFAULT;
 }
 
@@ -3947,6 +3956,16 @@ function appendQueuePageLine(jobId, line) {
 $('queue-current-cancel').addEventListener('click', async () => {
     const id = $('queue-current-cancel').dataset.jobId;
     if (!id) return;
+    // Asked first, as the overlay's Cancel is: one stray tap here stopped a
+    // backup or an update part way.
+    const name = $('queue-current-name')?.textContent || 'this';
+    const sure = await askConfirm({
+        title: `Cancel ${name}?`,
+        body: 'It stops where it is. Anything it had not finished yet is not done.',
+        confirmLabel: 'Cancel it',
+        danger: true,
+    });
+    if (!sure || $('queue-current-cancel').dataset.jobId !== id) return;
     try {
         const r = await api(`/api/jobs/${id}/cancel`, { method: 'POST' });
         if (r?.reason) toast(r.reason, 'bad');
@@ -4396,6 +4415,10 @@ $('global-update-btn').addEventListener('click', async () => {
     if (!update) return;
 
     button.disabled = true;
+    // The last run's start time, read before this one begins: the screen
+    // waits for a different one rather than comparing this device's clock
+    // with the server's, which a wrong clock on either side defeated.
+    const before = await api('/api/system/panel-update/status').catch(() => ({}));
     try {
         await api('/api/system/panel-update', { method: 'POST', body: { repo, ref } });
     } catch (e) {
@@ -4405,7 +4428,7 @@ $('global-update-btn').addEventListener('click', async () => {
     }
 
     button.disabled = false;
-    openUpdateScreen(Date.now() / 1000);
+    openUpdateScreen({ prior: before.at ?? '' });
 });
 
 /*
@@ -4419,7 +4442,7 @@ $('global-update-btn').addEventListener('click', async () => {
  * page reloads onto the new version.
  */
 const UPDATE_STEPS = ['Downloading', 'Replacing files', 'Rebuilding', 'Restarting'];
-const updating = { on: false, pressed: 0, opened: 0, from: 0, lines: [], partial: false, wasDown: false, timer: null };
+const updating = { on: false, prior: null, opened: 0, from: 0, lines: [], partial: false, wasDown: false, timer: null };
 const UPDATE_IDLE_S = 90; // nothing begun after this long: it is not coming
 const UPDATE_LONGEST_S = 20 * 60; // far longer than an update takes
 
@@ -4431,10 +4454,16 @@ function updateStepIndex(step = '') {
     return -1;
 }
 
-/** pressed: when Update was clicked here (unix seconds), or 0 when the page opened on an update already under way. */
-function openUpdateScreen(pressed = 0) {
+/**
+ * prior: the start time of the run before the one just asked for ('' for
+ * none), so its leftovers are not taken for this one; null when the page
+ * opened on an update already under way. since: when that one began (unix
+ * seconds), so "taking too long" counts from then rather than from the reload.
+ */
+function openUpdateScreen({ prior = null, since = null } = {}) {
     if (updating.on) return;
-    Object.assign(updating, { on: true, pressed, opened: Date.now() / 1000, from: 0, lines: [], partial: false, wasDown: false });
+    const now = Date.now() / 1000;
+    Object.assign(updating, { on: true, prior, opened: since && since < now ? since : now, from: 0, lines: [], partial: false, wasDown: false });
     $('us-title').textContent = 'Updating Quick Start Home';
     $('us-sub').textContent = 'Please wait. The panel restarts by itself at the end. Your apps keep running.';
     $('us-actions').hidden = true;
@@ -4499,11 +4528,10 @@ async function pollUpdate() {
         return;
     }
     // For a moment after Update is clicked the files can still be the last
-    // run's: a status from before the click is not this update's yet.
-    const at = Date.parse(p.at || '') / 1000;
-    if (updating.pressed && !(at >= updating.pressed - 30)) {
+    // run's: until the start time changes, they are not this update's yet.
+    if (updating.prior !== null && (p.at ?? '') === updating.prior) {
         p = { steps: [] };
-        updating.lines = [];
+        Object.assign(updating, { lines: [], partial: false, from: 0 });
     }
     drawUpdate(p);
 
@@ -4549,7 +4577,7 @@ async function resumeUpdateScreen() {
     try {
         const p = await api('/api/system/panel-update/status');
         const age = Date.now() / 1000 - Date.parse(p.at || '') / 1000;
-        if (p.running && age < UPDATE_LONGEST_S) openUpdateScreen(0);
+        if (p.running && age < UPDATE_LONGEST_S) openUpdateScreen({ since: Date.parse(p.at) / 1000 });
     } catch {
         /* nothing to resume */
     }
@@ -5206,8 +5234,8 @@ async function loadBackups() {
     lastRun('backup-nc-nightly-last', b.last.nightlyNextcloud);
     $('backup-nightly').checked = b.nightly.enabled;
     const noPass = !b.passphraseSet;
-    $('backup-drive-run').disabled = noPass || !drives.length;
-    $('backup-nc-run').disabled = noPass || !users.length;
+    $('backup-drive-run').disabled = noPass || !drives.length || backupsRunning.has('backup-drive-run');
+    $('backup-nc-run').disabled = noPass || !users.length || backupsRunning.has('backup-nc-run');
     $('backup-nightly').disabled = noPass && !b.nightly.enabled;
     fillRestoreFrom(drives, users, b.nextcloudUser);
     lastRun('backup-drive-last', b.last.drive);
@@ -5235,7 +5263,12 @@ $('backup-pass-save').addEventListener('click', async () => {
     }
 });
 
+// The Back up buttons whose backup is under way: kept off until it ends,
+// whatever redraws the page meanwhile, so a second click cannot queue a twin.
+const backupsRunning = new Set();
+
 async function startBackupRun(body, button) {
+    backupsRunning.add(button.id);
     button.disabled = true;
     try {
         const r = await api('/api/backups/run', { method: 'POST', body });
@@ -5244,6 +5277,7 @@ async function startBackupRun(body, button) {
     } catch (e) {
         toast(e.message);
     } finally {
+        backupsRunning.delete(button.id);
         await loadBackups().catch(() => {});
     }
 }
@@ -5262,7 +5296,9 @@ async function saveNightly() {
         });
         toast($('backup-nightly').checked ? 'Nightly backups on, at 3 AM' : 'Nightly backups off');
     } catch (e) {
-        $('backup-nightly').checked = !$('backup-nightly').checked;
+        // Redrawn from what the server has: a refused drive change leaves the
+        // nightly backup on its old drive, not off.
+        await loadBackups().catch(() => {});
         err.textContent = e.message;
         err.hidden = false;
     }
@@ -5279,7 +5315,8 @@ async function saveNightlyNextcloud() {
         });
         toast($('backup-nc-nightly').checked ? 'Nightly backups to Nextcloud on, at 3 AM' : 'Nightly backups to Nextcloud off');
     } catch (e) {
-        $('backup-nc-nightly').checked = !$('backup-nc-nightly').checked;
+        // As in saveNightly: what the server has, not a guess at it.
+        await loadBackups().catch(() => {});
         err.textContent = e.message;
         err.hidden = false;
     }
@@ -5308,7 +5345,19 @@ function fillRestoreFrom(drives, users, preferredUser) {
     sel.replaceChildren(...opts);
     if ([...sel.options].some((o) => o.value === keep)) sel.value = keep;
     else if (preferredUser && !drives.length) sel.value = `nextcloud:${preferredUser}`;
+    // The place looked inside went (a drive unplugged): its list goes too.
+    if (sel.value !== keep) hideRestoreParts();
 }
+
+function hideRestoreParts() {
+    restoreLooked = null;
+    $('restore-parts').hidden = true;
+    $('restore-go-row').hidden = true;
+}
+
+// What Look inside read, and with which passphrase: Restore puts back from
+// exactly that, whatever the list says by the time it is pressed.
+let restoreLooked = null;
 
 const restoreWhere = () => {
     const v = $('restore-from').value;
@@ -5318,10 +5367,8 @@ const restoreWhere = () => {
     return kind === 'nextcloud' ? { kind, user: rest } : { kind: 'drive', anchor: rest };
 };
 
-$('restore-from').addEventListener('change', () => {
-    $('restore-parts').hidden = true;
-    $('restore-go-row').hidden = true;
-});
+$('restore-from').addEventListener('change', hideRestoreParts);
+$('restore-pass').addEventListener('input', hideRestoreParts);
 
 $('restore-look').addEventListener('click', async () => {
     const err = $('restore-error');
@@ -5329,7 +5376,9 @@ $('restore-look').addEventListener('click', async () => {
     const host = $('restore-parts');
     $('restore-look').disabled = true;
     try {
-        const r = await api('/api/backups/inspect', { method: 'POST', body: { ...restoreWhere(), passphrase: $('restore-pass').value } });
+        const looked = { where: restoreWhere(), label: $('restore-from').selectedOptions[0]?.textContent ?? '', passphrase: $('restore-pass').value };
+        const r = await api('/api/backups/inspect', { method: 'POST', body: { ...looked.where, passphrase: looked.passphrase } });
+        restoreLooked = looked;
         if (!r.parts.length) {
             host.hidden = false;
             host.replaceChildren(Object.assign(document.createElement('p'), { className: 'muted', textContent: 'There is no backup there yet.' }));
@@ -5371,10 +5420,16 @@ $('restore-go').addEventListener('click', async () => {
         err.hidden = false;
         return;
     }
+    const looked = restoreLooked;
+    if (!looked) {
+        err.textContent = 'Press Look inside again first.';
+        err.hidden = false;
+        return;
+    }
     const labels = boxes.map((b) => b.parentElement.querySelector('span').textContent.split(' — ')[0]);
     const ok = await askConfirm({
         title: `Restore ${labels.length === 1 ? labels[0] : `${labels.length} parts`}?`,
-        body: `This replaces what these have now with the backup: ${labels.join(', ')}. Each app is stopped while it happens and started again after. What is there now is kept in restore-safety in the install folder first, so it can be undone.${boxes.some((b) => b.value === 'panel') ? ' Restoring the panel’s settings restarts the panel at the end.' : ''}`,
+        body: `This replaces what these have now with the backup in ${looked.label}: ${labels.join(', ')}. Each app is stopped while it happens and started again after. What is there now is kept in restore-safety in the install folder first, so it can be undone.${boxes.some((b) => b.value === 'panel') ? ' Restoring the panel’s settings restarts the panel at the end.' : ''}`,
         confirmLabel: 'Restore',
         danger: true,
         requireText: 'RESTORE',
@@ -5384,7 +5439,7 @@ $('restore-go').addEventListener('click', async () => {
     try {
         const r = await api('/api/backups/restore', {
             method: 'POST',
-            body: { ...restoreWhere(), passphrase: $('restore-pass').value, parts: boxes.map((b) => b.value), confirm: 'RESTORE' },
+            body: { ...looked.where, passphrase: looked.passphrase, parts: boxes.map((b) => b.value), confirm: 'RESTORE' },
         });
         toast('Restoring: follow it in the Update Queue');
         if (r.jobId) await waitForJob(r.jobId);

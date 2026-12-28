@@ -253,6 +253,16 @@ export function loginRetryAfter(client, now = Date.now(), bucket = 'web') {
     return 0;
 }
 
+/**
+ * Like loginRetryAfter, but for this client alone, leaving out the overall cap.
+ * For the calendar and contacts accounts, where the overall cap filling up must
+ * not shut out a phone with the right password: see davAuthorised in server.js.
+ */
+export function clientRetryAfter(client, now = Date.now(), bucket = 'web') {
+    const mine = recent(bucketOf(bucket).failures.get(client) ?? [], now);
+    return mine.length >= LOGIN_MAX_PER_CLIENT ? LOGIN_WINDOW_MS - (now - mine[0]) : 0;
+}
+
 /*
  * Every attempt is counted as a failure the moment it starts, and taken back
  * if the password turns out right. Counting only once scrypt has said no left
