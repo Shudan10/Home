@@ -958,6 +958,9 @@ body::after {
     body::after { bottom: 28px; right: 36px; font-size: 230px; }
 }
 
+.segmented.appearance { max-width: 380px; margin-bottom: 8px; }
+.theme-head { margin-top: 20px; }
+
 .theme-group-title {
     font-family: var(--font);
     font-size: 13px;

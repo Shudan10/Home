@@ -264,10 +264,20 @@
       </div>
 
       <article class="panel-card">
-        <div class="panel-head"><h2>Themes</h2></div>
+        <div class="panel-head"><h2>Appearance</h2></div>
+        <!-- Light or dark, or whichever the device is in, as in iOS's
+             Display & Brightness. -->
+        <div class="segmented appearance" id="appearance" role="radiogroup" aria-label="Appearance">
+          <button type="button" role="radio" data-appearance="auto">Automatic</button>
+          <button type="button" role="radio" data-appearance="light">Light</button>
+          <button type="button" role="radio" data-appearance="dark">Dark</button>
+        </div>
+        <p class="hint" id="appearance-hint"></p>
+
+        <div class="panel-head theme-head"><h2>Themes</h2></div>
         <p class="hint">
           Changes the whole app straight away. Saved on this device, so each
-          phone or iPad in the house can have its own.
+          phone or iPad in the house can have its own, and its own appearance.
         </p>
         <h2 class="theme-group-title">Colours</h2>
         <div class="theme-grid" id="theme-grid-colour"></div>

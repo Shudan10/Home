@@ -14,6 +14,9 @@
  */
 
 const THEME_KEY = 'mealplan.theme';
+/* Light, dark, or 'auto' to follow the device. Per device, like the theme. */
+const APPEARANCE_KEY = 'familyhub.appearance';
+const APPEARANCES = ['auto', 'light', 'dark'];
 
 /*
  * A theme is an accent colour, not a whole palette: the page itself is the
@@ -42,8 +45,8 @@ const THEMES = [
         note: 'Follows the device, light or dark',
         ...accent('#007aff', '#0a84ff'),
     },
-    { id: 'black', name: 'Black', group: 'colour', scheme: 'dark', note: 'Always dark', ...accent('#3a3a3c', '#e5e5ea', BLACK_TEXT) },
-    { id: 'white', name: 'White', group: 'colour', scheme: 'light', note: 'Always light', ...accent('#1c1c1e', '#e5e5ea', BLACK_TEXT) },
+    { id: 'black', name: 'Black', group: 'colour', scheme: 'dark', note: 'Dark on Automatic', ...accent('#3a3a3c', '#e5e5ea', BLACK_TEXT) },
+    { id: 'white', name: 'White', group: 'colour', scheme: 'light', note: 'Light on Automatic', ...accent('#1c1c1e', '#e5e5ea', BLACK_TEXT) },
     { id: 'red', name: 'Red', group: 'colour', ...accent('#d70015', '#ff453a') },
     { id: 'green', name: 'Green', group: 'colour', ...accent('#248a3d', '#30d158', BLACK_TEXT) },
     { id: 'purple', name: 'Purple', group: 'colour', ...accent('#8944ab', '#bf5af2') },
@@ -80,6 +83,34 @@ function readSavedTheme() {
     }
 }
 
+function readAppearance() {
+    try {
+        const a = localStorage.getItem(APPEARANCE_KEY);
+        return APPEARANCES.includes(a) ? a : 'auto';
+    } catch {
+        return 'auto';
+    }
+}
+
+function saveAppearance(a) {
+    try {
+        localStorage.setItem(APPEARANCE_KEY, a);
+    } catch {
+        /* still applied, just not remembered */
+    }
+}
+
+/*
+ * The look a theme ends up in: Light or Dark, if the device has been told
+ * one in Settings; otherwise the theme's own (Black and White have one), and
+ * otherwise whatever the device is in -- which is no data-scheme at all, and
+ * the stylesheet's media query.
+ */
+const schemeFor = (theme) => {
+    const a = readAppearance();
+    return a === 'auto' ? theme.scheme ?? null : a;
+};
+
 function saveTheme(id) {
     try {
         localStorage.setItem(THEME_KEY, id);
@@ -100,7 +131,8 @@ function applyTheme(id) {
     root.style.setProperty('--accent-d', theme.accent[1]);
     root.style.setProperty('--on-accent-l', theme.on[0]);
     root.style.setProperty('--on-accent-d', theme.on[1]);
-    if (theme.scheme) root.dataset.scheme = theme.scheme;
+    const scheme = schemeFor(theme);
+    if (scheme) root.dataset.scheme = scheme;
     else delete root.dataset.scheme;
     if (theme.group === 'holiday') root.dataset.holiday = '';
     else delete root.dataset.holiday;
@@ -111,7 +143,7 @@ function applyTheme(id) {
     if (theme.motif) root.style.setProperty('--theme-motif', JSON.stringify(theme.motif));
     // The status bar: the page's own background, light or dark.
     for (const meta of document.querySelectorAll('meta[name="theme-color"]')) {
-        const look = theme.scheme ?? (meta.media.includes('dark') ? 'dark' : 'light');
+        const look = scheme ?? (meta.media.includes('dark') ? 'dark' : 'light');
         meta.content = BAR[look];
     }
     return theme;

@@ -2430,7 +2430,9 @@ function themeCard(theme, active) {
     card.dataset.theme = theme.id;
     card.setAttribute('aria-pressed', String(active));
 
-    const preview = el('span', `theme-preview${theme.scheme ? ` tp-${theme.scheme}` : ''}`);
+    // In the look it would have: the one Appearance asks for, or its own.
+    const scheme = schemeFor(theme);
+    const preview = el('span', `theme-preview${scheme ? ` tp-${scheme}` : ''}`);
     preview.style.setProperty('--pv-accent-l', theme.accent[0]);
     preview.style.setProperty('--pv-accent-d', theme.accent[1]);
     preview.style.setProperty('--pv-on-l', theme.on[0]);
@@ -2452,7 +2454,32 @@ function themeCard(theme, active) {
     return card;
 }
 
+function renderAppearance() {
+    const current = readAppearance();
+    for (const b of document.querySelectorAll('#appearance [data-appearance]')) {
+        const on = b.dataset.appearance === current;
+        b.classList.toggle('is-active', on);
+        b.setAttribute('aria-checked', String(on));
+    }
+    const theme = themeById(readSavedTheme());
+    $('appearance-hint').textContent =
+        current === 'auto'
+            ? theme.scheme
+                ? `The ${theme.name} theme is ${theme.scheme} on Automatic.`
+                : 'Light or dark with the device, the way its own apps are.'
+            : `Always ${current} on this device, whatever the device is set to.`;
+}
+
+function chooseAppearance(a) {
+    saveAppearance(a);
+    applyTheme(readSavedTheme());
+    renderAppearance();
+    // The cards are drawn in the look each theme would have.
+    renderThemes();
+}
+
 function renderThemes() {
+    renderAppearance();
     const current = readSavedTheme();
     for (const group of ['colour', 'holiday']) {
         const host = $(`theme-grid-${group}`);
@@ -2466,6 +2493,7 @@ function renderThemes() {
 function chooseTheme(id) {
     const theme = applyTheme(id);
     saveTheme(theme.id);
+    renderAppearance();
     // Only the pressed state changes; redrawing the cards would reset the
     // scroll position of a page that is mostly cards.
     for (const card of document.querySelectorAll('.theme-card')) {
@@ -2535,6 +2563,9 @@ $('tk-delete').addEventListener('click', deleteTask);
 
 // --- settings: the iPhone link ---
 $('btn-account-copy').addEventListener('click', () => copyField($('account-url')));
+for (const b of document.querySelectorAll('#appearance [data-appearance]')) {
+    b.addEventListener('click', () => chooseAppearance(b.dataset.appearance));
+}
 $('btn-contacts-copy').addEventListener('click', () => copyField($('contacts-url')));
 
 // --- settings: family and weather ---

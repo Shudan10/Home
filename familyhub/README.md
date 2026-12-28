@@ -95,10 +95,13 @@ installs keep their data; only the name on screen changed.
   white cards (black and near-black in dark mode, following the device),
   hairline separators, a large title, a blurred tab bar on a phone and a
   sidebar on a landscape iPad, switches, and segmented controls.
+- **Appearance.** Automatic, Light or Dark, in Settings, as on an iPhone:
+  Automatic follows the device. Saved per device, so the kitchen iPad can stay
+  dark while the phones follow themselves.
 - **Themes.** A theme is the accent colour: the buttons, the selected tab,
   today on the calendar, the dinner names. Blue (the default), Red, Green,
   Purple, Orange, Pink and Teal follow the device's light or dark setting;
-  Black is always dark and White always light. Holidays from New Year's round
+  Black is dark and White light unless Appearance says otherwise. Holidays from New Year's round
   to Christmas add a wash of their colour over the page, a motif by the title
   and a faint mark of the season in the corner. Saved per device, so each
   phone or iPad in the house can have its own. All of them are described in
