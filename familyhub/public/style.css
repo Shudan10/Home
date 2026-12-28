@@ -1,70 +1,91 @@
 /*
- * Meal Plan -- a blue, phone-first theme.
+ * Family Hub -- in the look of Apple's own apps.
  *
- * Built for a 390pt iPhone screen first and allowed to grow on a desktop,
- * rather than the other way round: the only place this app is really used is
- * standing in a kitchen holding a phone.
+ * The page is iOS's grouped background, light or dark with the device, with
+ * white (or near-black) cards on it, the system font, hairline separators and
+ * one accent colour, which is what a theme chooses (see themes.js). Built for
+ * a phone first and allowed to grow: on a landscape iPad the dock becomes a
+ * sidebar, as it does in iPadOS.
  */
 
 :root {
-    color-scheme: light dark;
+    color-scheme: light;
 
-    --blue-600: #1d4ed8;
-    --blue-500: #2563eb;
-    --blue-400: #3b82f6;
-    --blue-300: #60a5fa;
+    --bg: #f2f2f7;               /* systemGroupedBackground */
+    --panel: #ffffff;            /* the cards */
+    --panel-2: #f2f2f7;          /* a well inside a card */
+    --fill: rgba(118, 118, 128, 0.12); /* text fields, segmented controls, grey buttons */
+    --line: rgba(60, 60, 67, 0.17);    /* separators */
+    --text: #000000;
+    --muted: #6e6e73;
+    --faint: #c4c4c7;            /* chevrons, empty rings */
+    --material: rgba(249, 249, 249, 0.82); /* the bars, blurred */
+    --selected: #ffffff;         /* a segmented control's chosen segment */
 
-    --bg: #f4f7fd;
-    --bg-grad: radial-gradient(1200px 600px at 50% -200px, #dbe8ff 0%, transparent 70%);
-    --panel: #ffffff;
-    --panel-2: #eef3fc;
-    --line: #d8e2f4;
-    --text: #0d1b35;
-    --muted: #5b6b8c;
-    --accent: var(--blue-500);
-    --accent-dim: var(--blue-300);
-    --on-accent: #ffffff;
-    --danger: #c0372b;
+    --accent: var(--accent-l, #007aff);
+    --on-accent: var(--on-accent-l, #ffffff);
+    --accent-dim: var(--faint);
+    --tint: color-mix(in srgb, var(--accent) 12%, transparent);
+    --danger: #d70015;
 
-    /* The meal name's colour. Darker than the dot it replaced: the dot blue on
-       white is about 3:1, which is fine for a shape and not for words. */
-    --slot-dinner: var(--blue-600);
+    /* Names the older rules and the themes' first version used, kept as
+       aliases of the accent so nothing has two ideas of the colour. */
+    --btn-top: var(--accent);
+    --btn-bottom: var(--accent);
+    --on-primary: var(--on-accent);
+    --glow: transparent;
+    --slot-dinner: var(--accent);
+    --dot-dinner: var(--accent);
 
-    /* Everything a theme can change and the stylesheet used to hard-code: the
-       primary button's gradient and its text, the glow under it, the dot in a
-       phone's month cell, and the tick in a checked box. The defaults are the
-       blue the app has always been, so with no theme chosen nothing moves. */
-    /* blue-500 rather than the 400 this used to be: white on #3b82f6 is
-       3.7:1, under the 4.5 that text this size needs. One shade deeper at the
-       top of the gradient, and nothing else about the button moves. */
-    --btn-top: var(--blue-500);
-    --btn-bottom: var(--blue-600);
-    --on-primary: #ffffff;
-    --glow: rgba(37, 99, 235, 0.3);
-    --dot-dinner: var(--blue-400);
+    --shadow: 0 1px 2px rgba(0, 0, 0, 0.04), 0 1px 1px rgba(0, 0, 0, 0.02);
+    --shadow-up: 0 10px 40px rgba(0, 0, 0, 0.16);
+    --radius: 14px;
+    --radius-sm: 10px;
 
-    --shadow: 0 1px 2px rgba(13, 27, 53, 0.06), 0 8px 24px rgba(13, 27, 53, 0.08);
-    --radius: 16px;
-    --radius-sm: 11px;
+    --font: -apple-system, BlinkMacSystemFont, "SF Pro Text", "Segoe UI", system-ui, "Helvetica Neue", sans-serif;
+    --font-display: -apple-system, BlinkMacSystemFont, "SF Pro Display", "Segoe UI", system-ui, "Helvetica Neue", sans-serif;
 }
 
+/* Dark: the device's, unless a theme pins light; or a theme that pins dark.
+   The same block twice, because a media query cannot share a rule with a
+   selector. */
 @media (prefers-color-scheme: dark) {
-    :root {
-        --bg: #070e1f;
-        --bg-grad: radial-gradient(1200px 600px at 50% -240px, #12275a 0%, transparent 70%);
-        --panel: #0f1a33;
-        --panel-2: #152445;
-        --line: #22365f;
-        --text: #e8efff;
-        --muted: #91a4c8;
-        --accent: var(--blue-400);
-        --accent-dim: #27406e;
-        --on-accent: #ffffff;
-        --danger: #ff6b62;
-        /* And lighter, on a dark panel, for the same reason. */
-        --slot-dinner: var(--blue-300);
-        --shadow: 0 1px 2px rgba(0, 0, 0, 0.4), 0 10px 30px rgba(0, 0, 0, 0.45);
+    :root:not([data-scheme="light"]) {
+        color-scheme: dark;
+        --bg: #000000;
+        --panel: #1c1c1e;
+        --panel-2: #2c2c2e;
+        --fill: rgba(118, 118, 128, 0.24);
+        --line: rgba(84, 84, 88, 0.6);
+        --text: #ffffff;
+        --muted: #98989f;
+        --faint: #48484a;
+        --material: rgba(22, 22, 24, 0.78);
+        --selected: #636366;
+        --accent: var(--accent-d, #0a84ff);
+        --on-accent: var(--on-accent-d, #ffffff);
+        --danger: #ff453a;
+        --shadow: none;
+        --shadow-up: 0 10px 40px rgba(0, 0, 0, 0.6);
     }
+}
+:root[data-scheme="dark"] {
+    color-scheme: dark;
+    --bg: #000000;
+    --panel: #1c1c1e;
+    --panel-2: #2c2c2e;
+    --fill: rgba(118, 118, 128, 0.24);
+    --line: rgba(84, 84, 88, 0.6);
+    --text: #ffffff;
+    --muted: #98989f;
+    --faint: #48484a;
+    --material: rgba(22, 22, 24, 0.78);
+    --selected: #636366;
+    --accent: var(--accent-d, #0a84ff);
+    --on-accent: var(--on-accent-d, #ffffff);
+    --danger: #ff453a;
+    --shadow: none;
+    --shadow-up: 0 10px 40px rgba(0, 0, 0, 0.6);
 }
 
 * { box-sizing: border-box; }
@@ -89,17 +110,20 @@ html, body {
 }
 
 body {
-    background: var(--bg-grad), var(--bg);
-    background-attachment: fixed;
+    background: var(--bg);
     color: var(--text);
-    font: 15px/1.45 -apple-system, BlinkMacSystemFont, "SF Pro Text", "Segoe UI", system-ui, sans-serif;
+    font: 15px/1.4 var(--font);
+    letter-spacing: -0.01em;
     -webkit-font-smoothing: antialiased;
+    -webkit-tap-highlight-color: transparent;
     min-height: 100dvh;
 }
+/* A holiday washes the page in its colour; the cards stay as they are. */
+:root[data-holiday] body { background: color-mix(in srgb, var(--accent) 7%, var(--bg)); }
 
-h1, h2, h3 { margin: 0; font-weight: 650; letter-spacing: -0.015em; }
-h1 { font-size: 22px; }
-h3 { font-size: 17px; }
+h1, h2, h3 { margin: 0; font-family: var(--font-display); font-weight: 700; letter-spacing: -0.022em; }
+h1 { font-size: 28px; }
+h3 { font-size: 19px; }
 
 .muted { color: var(--muted); }
 .hint { color: var(--muted); font-size: 13px; margin: 0 0 10px; }
@@ -112,29 +136,29 @@ h3 { font-size: 17px; }
 
 /* ------------------------------------------------------------- controls -- */
 
+/* Apple's three: filled in the accent, tinted (the accent on a wash of
+   itself), and grey -- the default, for anything unclassed. */
 button {
     font: inherit;
-    font-weight: 560;
-    color: var(--text);
-    background: var(--panel);
-    border: 1px solid var(--line);
+    font-weight: 590;
+    color: var(--accent);
+    background: var(--fill);
+    border: 1px solid transparent;
     border-radius: var(--radius-sm);
-    padding: 9px 15px;
+    padding: 9px 16px;
     cursor: pointer;
-    transition: transform 0.12s ease, border-color 0.15s ease, background 0.15s ease;
+    transition: opacity 0.12s ease, background 0.15s ease;
 }
-button:active:not(:disabled) { transform: scale(0.97); }
-button:disabled { opacity: 0.45; cursor: not-allowed; }
+button:active:not(:disabled) { opacity: 0.6; }
+button:disabled { opacity: 0.4; cursor: not-allowed; }
 
 button.primary {
-    background: linear-gradient(180deg, var(--btn-top), var(--btn-bottom));
-    border-color: var(--btn-bottom);
-    color: var(--on-primary);
-    box-shadow: 0 1px 0 rgba(255, 255, 255, 0.2) inset, 0 6px 16px var(--glow);
+    background: var(--accent);
+    color: var(--on-accent);
 }
-button.ghost { background: transparent; }
-button.danger, button.ghost.danger { color: var(--danger); border-color: transparent; }
-button.big { padding: 13px 20px; font-size: 16px; width: 100%; }
+button.ghost { background: var(--tint); color: var(--accent); }
+button.danger, button.ghost.danger { color: var(--danger); background: color-mix(in srgb, var(--danger) 11%, transparent); }
+button.big { padding: 14px 20px; font-size: 17px; width: 100%; border-radius: 12px; }
 
 .icon-btn {
     background: transparent;
@@ -142,6 +166,7 @@ button.big { padding: 13px 20px; font-size: 16px; width: 100%; }
     color: var(--accent);
     padding: 6px 10px;
     font-size: 17px;
+    font-weight: 400;
 }
 
 /* Checkboxes are excluded deliberately. The appearance reset below is for
@@ -155,18 +180,27 @@ input:not([type="checkbox"]):not([type="radio"]), select, textarea {
        scrolled sideways and stuck after one tap on a number. */
     font-size: 16px;
     color: var(--text);
-    background: var(--panel);
-    border: 1px solid var(--line);
+    background: var(--fill);
+    border: 1px solid transparent;
     border-radius: var(--radius-sm);
     padding: 11px 13px;
     width: 100%;
     -webkit-appearance: none;
     appearance: none;
 }
+input::placeholder, textarea::placeholder { color: var(--muted); opacity: 0.8; }
+/* A select drawn flat loses its arrow, so it gets Apple's up-and-down one back. */
+select {
+    padding-right: 30px;
+    background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='10' height='14' viewBox='0 0 10 14' fill='none' stroke='%238e8e93' stroke-width='1.7' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M1.5 5 5 1.5 8.5 5M1.5 9 5 12.5 8.5 9'/%3E%3C/svg%3E");
+    background-repeat: no-repeat;
+    background-position: right 12px center;
+}
 input:focus-visible, textarea:focus-visible, select:focus-visible, button:focus-visible {
     outline: 2px solid var(--accent);
     outline-offset: 1px;
 }
+input:focus, textarea:focus, select:focus { background-color: color-mix(in srgb, var(--fill) 60%, var(--panel)); }
 textarea { resize: vertical; line-height: 1.5; }
 
 /*
@@ -180,44 +214,67 @@ textarea { resize: vertical; line-height: 1.5; }
 input[type="checkbox"], input[type="radio"] {
     appearance: none;
     -webkit-appearance: none;
-    width: 22px;
-    height: 22px;
     flex: 0 0 auto;
     margin: 0;
-    border: 1.5px solid var(--line);
-    border-radius: 7px;
-    background: var(--panel-2);
+    cursor: pointer;
+}
+/* A checkbox is an iOS switch: green-free, in the accent. */
+input[type="checkbox"] {
+    position: relative;
+    width: 51px;
+    height: 31px;
+    border-radius: 999px;
+    background: var(--fill);
+    transition: background 0.2s ease;
+}
+input[type="checkbox"]::before {
+    content: "";
+    position: absolute;
+    top: 2px;
+    left: 2px;
+    width: 27px;
+    height: 27px;
+    border-radius: 50%;
+    background: #ffffff;
+    box-shadow: 0 3px 8px rgba(0, 0, 0, 0.15), 0 3px 1px rgba(0, 0, 0, 0.06);
+    transition: transform 0.2s cubic-bezier(0.3, 1.2, 0.6, 1);
+}
+input[type="checkbox"]:checked { background: var(--accent); }
+input[type="checkbox"]:checked::before { transform: translateX(20px); }
+
+input[type="radio"] {
+    width: 22px;
+    height: 22px;
+    border: 1.5px solid var(--faint);
+    border-radius: 50%;
     display: inline-grid;
     place-content: center;
-    cursor: pointer;
-    transition: background 0.14s ease, border-color 0.14s ease;
 }
-input[type="radio"] { border-radius: 50%; }
-
-input[type="checkbox"]::before,
 input[type="radio"]::before {
     content: "";
-    width: 12px;
-    height: 12px;
-    transform: scale(0);
-    transition: transform 0.14s cubic-bezier(0.3, 1.4, 0.6, 1);
-    /* On the accent, so it follows whatever the accent is: a white tick
-       vanishes into the silver of the Black theme. */
+    width: 10px;
+    height: 10px;
+    border-radius: 50%;
     background: var(--on-accent);
-    clip-path: polygon(14% 44%, 0 65%, 50% 100%, 100% 16%, 85% 0%, 46% 70%);
+    transform: scale(0);
+    transition: transform 0.14s ease;
 }
-input[type="radio"]::before { clip-path: none; border-radius: 50%; width: 9px; height: 9px; }
-
-input[type="checkbox"]:checked, input[type="radio"]:checked {
-    background: var(--accent);
-    border-color: var(--accent);
-}
-input[type="checkbox"]:checked::before,
+input[type="radio"]:checked { background: var(--accent); border-color: var(--accent); }
 input[type="radio"]:checked::before { transform: scale(1); }
 
-label { display: block; color: var(--muted); font-size: 13px; font-weight: 560; margin-bottom: 12px; }
-label input, label textarea, label select { margin-top: 5px; color: var(--text); }
-label.check { display: flex; align-items: center; gap: 10px; font-size: 15px; color: var(--text); }
+label { display: block; color: var(--muted); font-size: 13px; font-weight: 500; margin-bottom: 14px; }
+label input, label textarea, label select { margin-top: 6px; color: var(--text); }
+/* Text on the left and the switch on the right, as in Settings. */
+label.check {
+    display: flex;
+    flex-direction: row-reverse;
+    justify-content: space-between;
+    align-items: center;
+    gap: 12px;
+    font-size: 16px;
+    color: var(--text);
+    padding: 4px 0;
+}
 label.check input { width: auto; margin: 0; }
 
 .row { display: flex; gap: 10px; }
@@ -238,41 +295,54 @@ label.every span { color: var(--text); font-size: 15px; }
 .gate-card {
     width: min(380px, 100%);
     background: var(--panel);
-    border: 1px solid var(--line);
-    border-radius: 22px;
-    box-shadow: var(--shadow);
-    padding: 28px 22px;
+    border-radius: 20px;
+    box-shadow: var(--shadow-up);
+    padding: 34px 24px 26px;
     text-align: center;
 }
-.gate-card h1 { margin-bottom: 6px; }
-.gate-card p { margin: 0 0 18px; font-size: 14px; }
-.gate-card input { text-align: center; margin-bottom: 14px; }
+.gate-card h1 { margin-bottom: 6px; font-size: 26px; }
+.gate-card p { margin: 0 0 22px; font-size: 15px; }
+.gate-card input { text-align: center; margin-bottom: 14px; font-size: 17px; padding: 13px; }
 .gate-mark {
-    width: 54px;
-    height: 54px;
-    margin: 0 auto 14px;
+    width: 72px;
+    height: 72px;
+    margin: 0 auto 16px;
     display: block;
-    border-radius: 16px;
-    box-shadow: 0 8px 20px var(--glow);
+    border-radius: 17px;
+    box-shadow: 0 6px 18px rgba(0, 0, 0, 0.14);
 }
 
 /* ------------------------------------------------------------- chrome ---- */
 
+/* A large title on the page's own background, as in iOS, over a blurred bar
+   once the page scrolls under it. */
 .topbar {
     position: sticky;
     top: 0;
     z-index: 20;
-    padding: max(10px, env(safe-area-inset-top)) max(16px, env(safe-area-inset-right)) 10px max(16px, env(safe-area-inset-left));
-    background: color-mix(in srgb, var(--bg) 82%, transparent);
-    backdrop-filter: saturate(160%) blur(14px);
-    -webkit-backdrop-filter: saturate(160%) blur(14px);
-    border-bottom: 1px solid var(--line);
+    padding: max(12px, env(safe-area-inset-top)) max(16px, env(safe-area-inset-right)) 10px max(16px, env(safe-area-inset-left));
+    background: var(--material);
+    backdrop-filter: saturate(180%) blur(20px);
+    -webkit-backdrop-filter: saturate(180%) blur(20px);
+    border-bottom: 0.5px solid var(--line);
 }
-.topbar-row { display: flex; align-items: center; justify-content: space-between; gap: 10px; min-height: 34px; }
+:root[data-holiday] .topbar { background: color-mix(in srgb, var(--accent) 6%, var(--material)); }
+.topbar-row { display: flex; align-items: center; justify-content: space-between; gap: 10px; min-height: 38px; }
+#view-title { font-size: 30px; line-height: 1.15; }
 
-.weeknav { display: flex; align-items: center; justify-content: space-between; gap: 8px; margin-top: 6px; }
-.weeknav span { font-size: 14px; color: var(--muted); font-variant-numeric: tabular-nums; }
-.weeknav .icon-btn { font-size: 22px; line-height: 1; padding: 2px 14px; }
+/* The stepper: a pill of its own, the period in the middle. */
+.weeknav {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 4px;
+    margin-top: 8px;
+    padding: 2px;
+    background: var(--fill);
+    border-radius: 11px;
+}
+.weeknav span { font-size: 15px; font-weight: 600; color: var(--text); font-variant-numeric: tabular-nums; }
+.weeknav .icon-btn { font-size: 24px; line-height: 1; padding: 2px 16px; min-height: 34px; }
 
 main {
     padding: 14px max(16px, env(safe-area-inset-right)) 0 max(16px, env(safe-area-inset-left));
@@ -293,35 +363,38 @@ main {
     left: 0; right: 0; bottom: 0;
     z-index: 30;
     display: flex;
-    padding: 6px max(8px, env(safe-area-inset-right)) calc(6px + env(safe-area-inset-bottom)) max(8px, env(safe-area-inset-left));
-    background: color-mix(in srgb, var(--panel) 88%, transparent);
-    backdrop-filter: saturate(160%) blur(16px);
-    -webkit-backdrop-filter: saturate(160%) blur(16px);
-    border-top: 1px solid var(--line);
+    padding: 4px max(6px, env(safe-area-inset-right)) calc(4px + env(safe-area-inset-bottom)) max(6px, env(safe-area-inset-left));
+    background: var(--material);
+    backdrop-filter: saturate(180%) blur(20px);
+    -webkit-backdrop-filter: saturate(180%) blur(20px);
+    border-top: 0.5px solid var(--line);
 }
+.brand { display: none; }
 .tab {
     flex: 1;
     display: flex;
     flex-direction: column;
     align-items: center;
-    gap: 2px;
+    gap: 3px;
     background: none;
     border: 0;
-    color: var(--muted);
-    font-size: 11px;
-    font-weight: 600;
-    padding: 6px 0;
-    min-height: 48px;
+    border-radius: 0;
+    color: #8e8e93;
+    font-size: 10.5px;
+    font-weight: 500;
+    letter-spacing: 0;
+    padding: 5px 0 3px;
+    min-height: 49px;
 }
-.tab .tab-icon { width: 21px; height: 21px; display: block; }
+.tab .tab-icon { width: 25px; height: 25px; display: block; }
 .btn-icon { width: 16px; height: 16px; vertical-align: -3px; margin-right: 5px; }
 .tab.is-active { color: var(--accent); }
+.tab:active:not(:disabled) { opacity: 1; }
 
 /* ---------------------------------------------------------- plan view ---- */
 
 .day {
     background: var(--panel);
-    border: 1px solid var(--line);
     border-radius: var(--radius);
     box-shadow: var(--shadow);
     margin-bottom: 12px;
@@ -331,14 +404,13 @@ main {
     display: flex;
     align-items: baseline;
     justify-content: space-between;
-    padding: 12px 15px 9px;
-    border-bottom: 1px solid var(--line);
+    padding: 12px 16px 8px;
+    border-bottom: 0.5px solid var(--line);
 }
-.day-name { font-weight: 650; font-size: 15px; }
+.day-name { font-weight: 650; font-size: 16px; }
 .day-date { color: var(--muted); font-size: 13px; font-variant-numeric: tabular-nums; }
-.day.is-today { border-color: var(--accent); }
+.day.is-today { box-shadow: 0 0 0 2px var(--accent); }
 .day.is-today .day-name { color: var(--accent); }
-.day.is-today .day-head { background: color-mix(in srgb, var(--accent) 8%, transparent); }
 
 .slot-row {
     display: flex;
@@ -347,16 +419,18 @@ main {
     width: 100%;
     background: none;
     border: 0;
-    border-top: 1px solid var(--line);
+    border-top: 0.5px solid var(--line);
     border-radius: 0;
-    padding: 12px 15px;
+    padding: 12px 16px;
     text-align: left;
+    color: var(--text);
     min-height: 52px;
 }
 .slot-row:first-of-type { border-top: 0; }
-.slot-row:active { background: var(--panel-2); transform: none; }.slot-meal { flex: 1; font-weight: 560; }
+.slot-row:active { background: var(--fill); opacity: 1; }
+.slot-meal { flex: 1; font-weight: 560; }
 .slot-meal.is-empty { color: var(--muted); font-weight: 450; }
-.slot-chevron { color: var(--accent-dim); font-size: 18px; }
+.slot-chevron { color: var(--faint); font-size: 22px; font-weight: 500; line-height: 1; }
 
 /* --------------------------------------------------------- meals view ---- */
 
@@ -367,17 +441,17 @@ main {
     width: 100%;
     text-align: left;
     background: var(--panel);
-    border: 1px solid var(--line);
-    border-radius: var(--radius-sm);
+    border: 0;
+    border-radius: 12px;
     box-shadow: var(--shadow);
-    padding: 13px 15px;
-    margin-bottom: 9px;
+    color: var(--text);
+    padding: 13px 16px;
+    margin-bottom: 8px;
     min-height: 56px;
 }
 .meal-main { flex: 1; min-width: 0; }
 .meal-name { font-weight: 600; }
-.meal-sub { color: var(--muted); font-size: 12.5px; margin-top: 2px; }@media (prefers-color-scheme: dark) {
-}
+.meal-sub { color: var(--muted); font-size: 13px; margin-top: 2px; }
 
 /* ------------------------------------------------------ calendar view ---- */
 
@@ -390,16 +464,22 @@ main {
 .cal-weekdays span {
     text-align: center;
     font-size: 11px;
-    font-weight: 700;
-    letter-spacing: 0.04em;
+    font-weight: 600;
+    letter-spacing: 0.02em;
     text-transform: uppercase;
     color: var(--muted);
 }
 
+/* The month as Apple's Calendar draws it: one sheet, ruled into days by
+   hairlines, rather than a box per day. */
 .cal-grid {
     display: grid;
     grid-template-columns: repeat(7, 1fr);
-    gap: 4px;
+    gap: 0.5px;
+    background: var(--line);
+    border-radius: var(--radius);
+    overflow: hidden;
+    box-shadow: var(--shadow);
 }
 
 .cal-day {
@@ -410,21 +490,35 @@ main {
     flex-direction: column;
     gap: 2px;
     background: var(--panel);
-    border: 1px solid var(--line);
-    border-radius: 10px;
+    border: 0;
+    border-radius: 0;
+    color: var(--text);
     padding: 5px 4px 4px;
     text-align: left;
     overflow: hidden;
     min-height: 0;
 }
-.cal-day:active { background: var(--panel-2); transform: none; }
+.cal-day:active { background: color-mix(in srgb, var(--fill) 70%, var(--panel)); opacity: 1; }
 /* Days either side of the month being shown. Kept in the grid so the weeks line
    up, dimmed so they do not read as part of it. */
-.cal-day.is-outside { opacity: 0.38; }
-.cal-day.is-today { border-color: var(--accent); box-shadow: 0 0 0 1px var(--accent) inset; }
+.cal-day.is-outside { background: color-mix(in srgb, var(--panel) 55%, var(--bg)); }
+.cal-day.is-outside > * { opacity: 0.45; }
 
-.cal-num { font-size: 12px; font-weight: 650; color: var(--muted); line-height: 1.1; }
-.cal-day.is-today .cal-num { color: var(--accent); }
+.cal-num { font-size: 12px; font-weight: 600; color: var(--text); line-height: 1.1; }
+/* Today: the number in a filled circle of the accent. */
+.cal-grid:not(.is-week) .cal-day.is-today .cal-num {
+    align-self: flex-start;
+    display: inline-grid;
+    place-items: center;
+    min-width: 22px;
+    height: 22px;
+    padding: 0 5px;
+    margin: -2px 0 0 -2px;
+    border-radius: 999px;
+    background: var(--accent);
+    color: var(--on-accent);
+    font-weight: 700;
+}
 
 .cal-meals { display: flex; flex-direction: column; gap: 2px; min-height: 0; overflow: hidden; }
 .cal-meal { display: flex; align-items: center; gap: 3px; min-width: 0; }
@@ -462,14 +556,15 @@ main {
     width: 100%;
     background: none;
     border: 0;
-    border-top: 1px solid var(--line);
+    border-top: 0.5px solid var(--line);
     border-radius: 0;
+    color: var(--text);
     padding: 13px 2px;
     text-align: left;
     min-height: 52px;
 }
 .day-slot:first-child { border-top: 0; }
-.day-slot:active { background: var(--panel-2); transform: none; }
+.day-slot:active { background: var(--fill); opacity: 1; }
 .day-slot .slot-meal { flex: 1; font-weight: 560; }
 .day-slot .slot-meal.is-empty { color: var(--muted); font-weight: 450; }
 
@@ -478,12 +573,10 @@ main {
 .empty {
     text-align: center;
     color: var(--muted);
-    padding: 44px 20px;
-    border: 1px dashed var(--line);
-    border-radius: var(--radius);
-    background: color-mix(in srgb, var(--panel) 50%, transparent);
+    font-size: 15px;
+    padding: 40px 24px;
 }
-.empty strong { display: block; color: var(--text); margin-bottom: 5px; font-size: 16px; }
+.empty strong { display: block; color: var(--text); margin-bottom: 6px; font-size: 19px; font-family: var(--font-display); font-weight: 700; }
 
 /* ------------------------------------------------------------- dialogs --- */
 
@@ -497,26 +590,44 @@ dialog {
     /* Bottom sheet on a phone, which is where a thumb is. */
     margin: auto auto 0;
 }
-dialog::backdrop { background: rgba(4, 10, 24, 0.55); backdrop-filter: blur(3px); }
+dialog::backdrop { background: rgba(0, 0, 0, 0.32); }
 
 .sheet {
     background: var(--panel);
-    border: 1px solid var(--line);
-    border-radius: 22px 22px 0 0;
-    padding: 18px max(16px, env(safe-area-inset-right)) calc(16px + env(safe-area-inset-bottom)) max(16px, env(safe-area-inset-left));
+    border-radius: 14px 14px 0 0;
+    box-shadow: var(--shadow-up);
+    padding: 18px max(18px, env(safe-area-inset-right)) calc(16px + env(safe-area-inset-bottom)) max(18px, env(safe-area-inset-left));
     max-height: 92dvh;
     overflow-y: auto;
 }
-.sheet-head { display: flex; align-items: flex-start; justify-content: space-between; gap: 12px; margin-bottom: 14px; }
-.sheet-actions { display: flex; align-items: center; gap: 10px; margin-top: 16px; }
+.sheet-head { display: flex; align-items: center; justify-content: space-between; gap: 12px; margin-bottom: 16px; }
+.sheet-head h3 { font-size: 20px; }
+.sheet-actions {
+    display: flex;
+    align-items: center;
+    gap: 10px;
+    margin-top: 18px;
+    padding-top: 14px;
+    border-top: 0.5px solid var(--line);
+}
+.sheet-actions button { min-height: 44px; padding-inline: 20px; }
+/* Apple's close button: a cross in a small grey circle. */
 .dialog-close {
-    background: none;
+    flex: 0 0 auto;
+    display: grid;
+    place-items: center;
+    width: 30px;
+    height: 30px;
+    min-height: 30px;
+    padding: 0;
+    margin: 0;
     border: 0;
+    border-radius: 50%;
+    background: var(--fill);
     color: var(--muted);
-    font-size: 26px;
+    font-size: 20px;
+    font-weight: 600;
     line-height: 1;
-    padding: 0 6px;
-    margin: -4px -4px 0 0;
 }
 
 .picker-list { margin-top: 12px; max-height: 52dvh; overflow-y: auto; }
@@ -529,17 +640,18 @@ dialog::backdrop { background: rgba(4, 10, 24, 0.55); backdrop-filter: blur(3px)
     text-align: left;
     background: none;
     border: 0;
-    border-bottom: 1px solid var(--line);
+    border-bottom: 0.5px solid var(--line);
     border-radius: 0;
+    color: var(--text);
     padding: 13px 4px;
     min-height: 50px;
 }
-.picker-row:active { background: var(--panel-2); transform: none; }
+.picker-row:active { background: var(--fill); opacity: 1; }
 .picker-row.is-current { color: var(--accent); }
 
 @media (min-width: 560px) {
     dialog { margin: auto; }
-    .sheet { border-radius: 22px; padding-bottom: 18px; }
+    .sheet { border-radius: 16px; padding-bottom: 18px; }
 }
 
 /* --------------------------------------------------------------- toast --- */
@@ -550,13 +662,15 @@ dialog::backdrop { background: rgba(4, 10, 24, 0.55); backdrop-filter: blur(3px)
     bottom: calc(86px + env(safe-area-inset-bottom));
     transform: translateX(-50%);
     z-index: 60;
-    background: var(--text);
-    color: var(--bg);
-    font-size: 14px;
-    font-weight: 560;
-    padding: 10px 18px;
+    background: rgba(30, 30, 32, 0.86);
+    backdrop-filter: blur(20px);
+    -webkit-backdrop-filter: blur(20px);
+    color: #ffffff;
+    font-size: 15px;
+    font-weight: 590;
+    padding: 11px 20px;
     border-radius: 999px;
-    box-shadow: var(--shadow);
+    box-shadow: var(--shadow-up);
     max-width: calc(100% - 32px);
     text-align: center;
 }
@@ -565,7 +679,7 @@ dialog::backdrop { background: rgba(4, 10, 24, 0.55); backdrop-filter: blur(3px)
    stick after a tap are turned off. */
 @media (pointer: coarse) {
     button, .tab, .slot-row, .meal-card { min-height: 44px; }
-    button:hover:not(:disabled) { border-color: var(--line); }
+    button:hover:not(:disabled) { border-color: transparent; }
 }
 
 @media (prefers-reduced-motion: reduce) {
@@ -615,34 +729,47 @@ dialog::backdrop { background: rgba(4, 10, 24, 0.55); backdrop-filter: blur(3px)
         right: auto;
         bottom: auto;
         align-self: flex-start;
-        flex: 0 0 210px;
-        width: 210px;
+        flex: 0 0 230px;
+        width: 230px;
         height: 100dvh;
         flex-direction: column;
-        /* Centred down the column rather than stacked at the top: four items
-           against the ceiling of a 820px rail leaves the eye travelling to a
-           corner, and the thumb reaching past three quarters of the screen. */
-        justify-content: center;
-        gap: 4px;
-        padding: 20px 12px calc(16px + env(safe-area-inset-bottom)) max(12px, env(safe-area-inset-left));
+        /* iPadOS's sidebar: the app's name at the top and the places under it. */
+        justify-content: flex-start;
+        gap: 2px;
+        padding: max(22px, env(safe-area-inset-top)) 12px calc(16px + env(safe-area-inset-bottom)) max(12px, env(safe-area-inset-left));
         border-top: 0;
-        border-right: 1px solid var(--line);
+        border-right: 0.5px solid var(--line);
+        background: var(--material);
         overflow-y: auto;
     }
+    .brand {
+        display: flex;
+        align-items: center;
+        gap: 10px;
+        padding: 0 10px 18px;
+        font-family: var(--font-display);
+        font-size: 21px;
+        font-weight: 700;
+        letter-spacing: -0.02em;
+    }
+    .brand img { width: 30px; height: 30px; border-radius: 7px; }
     .tab {
         flex: 0 0 auto;
         flex-direction: row;
         justify-content: flex-start;
         gap: 12px;
-        height: 46px;
-        min-height: 46px;
-        padding: 0 14px;
-        font-size: 14.5px;
-        border-radius: 11px;
+        height: 44px;
+        min-height: 44px;
+        padding: 0 12px;
+        font-size: 16px;
+        font-weight: 500;
+        color: var(--text);
+        border-radius: 10px;
     }
-    .tab .tab-icon { font-size: inherit; }
-    .tab .tab-icon, .tab svg { width: 20px; height: 20px; }
-    .tab.is-active { background: color-mix(in srgb, var(--accent) 14%, transparent); }
+    .tab .tab-icon { font-size: inherit; color: var(--accent); }
+    .tab .tab-icon, .tab svg { width: 22px; height: 22px; }
+    .tab.is-active { background: var(--accent); color: var(--on-accent); font-weight: 600; }
+    .tab.is-active .tab-icon { color: var(--on-accent); }
 
     /* --- the content column --- */
     main {
@@ -651,15 +778,17 @@ dialog::backdrop { background: rgba(4, 10, 24, 0.55); backdrop-filter: blur(3px)
         overflow-y: auto;
         max-width: 1180px;
         margin: 0;
-        padding: 18px 26px 32px;
+        padding: 6px 28px 32px;
     }
-    .topbar { padding-inline: 26px; }
+    .topbar { padding-inline: 28px; padding-top: max(18px, env(safe-area-inset-top)); padding-bottom: 14px; background: var(--bg); border-bottom-color: transparent; backdrop-filter: none; -webkit-backdrop-filter: none; }
+    :root[data-holiday] .topbar { background: transparent; }
     .topbar-row { min-height: 40px; }
+    #view-title { font-size: 34px; }
 
     /* The week stepper has room to sit beside the title rather than under it. */
     .topbar { display: flex; align-items: center; gap: 24px; }
     .topbar-row { flex: 1; }
-    .weeknav { margin-top: 0; min-width: 260px; }
+    .weeknav { margin-top: 0; min-width: 300px; }
 
     /* Nothing is behind a dock any more, so the toast comes back down. */
     .toast { bottom: 26px; }
@@ -683,15 +812,16 @@ dialog::backdrop { background: rgba(4, 10, 24, 0.55); backdrop-filter: blur(3px)
     /* Wider than tall here: six rows of a square cell do not fit in 820px of
        landscape, and the cells only need enough height for three meal names. */
     .cal-grid {
-        gap: 6px;
         /* Rows share the height instead of each being a fixed shape. The floor
            keeps a six-row month readable on the shortest landscape screen. */
         grid-auto-rows: minmax(74px, 1fr);
         min-height: 0;
     }
-    .cal-weekdays { gap: 6px; }
-    .cal-day { aspect-ratio: auto; padding: 7px 7px 6px; border-radius: 12px; }
-    .cal-num { font-size: 13px; }
+    .cal-weekdays { margin-bottom: 8px; }
+    .cal-weekdays span { text-align: right; padding-right: 10px; }
+    .cal-day { aspect-ratio: auto; padding: 7px 8px 6px; }
+    .cal-num { font-size: 14px; align-self: flex-end; }
+    .cal-grid:not(.is-week) .cal-day.is-today .cal-num { align-self: flex-end; margin: -3px -3px 0 0; min-width: 26px; height: 26px; }
     .cal-meal .name { font-size: 11px; line-height: 1.3; }
     .cal-meal .dot { width: 6px; height: 6px; }
     .cal-meals { gap: 3px; }
@@ -716,7 +846,7 @@ dialog::backdrop { background: rgba(4, 10, 24, 0.55); backdrop-filter: blur(3px)
     /* The day sheet is a side panel's worth of content; on a landscape screen
        a bottom sheet would cover the month it is describing. */
     #day { margin: auto; }
-    #day .sheet { border-radius: 22px; }
+    #day .sheet { border-radius: 16px; }
 }
 
 /* A 12.9" iPad, or any desktop: a third column earns its place. */
@@ -730,23 +860,32 @@ dialog::backdrop { background: rgba(4, 10, 24, 0.55); backdrop-filter: blur(3px)
    eating this week", which wants the name big enough to read across a kitchen
    rather than squeezed into a seventh of the width. */
 
+/* A week is seven cards rather than one ruled sheet. */
 .cal-grid.is-week {
     grid-template-columns: minmax(0, 1fr);
     grid-auto-rows: minmax(58px, auto);
     gap: 8px;
+    background: none;
+    border-radius: 0;
+    overflow: visible;
+    box-shadow: none;
 }
 .cal-grid.is-week .cal-day {
     flex-direction: row;
     align-items: center;
     gap: 14px;
     aspect-ratio: auto;
-    padding: 12px 14px;
+    padding: 12px 16px;
+    border-radius: 12px;
+    box-shadow: var(--shadow);
 }
+.cal-grid.is-week .cal-day.is-today { box-shadow: 0 0 0 2px var(--accent); }
 .cal-grid.is-week .cal-num {
     flex: 0 0 42%;
-    font-size: 14px;
+    font-size: 15px;
     font-weight: 650;
     color: var(--text);
+    align-self: auto;
 }
 .cal-grid.is-week .cal-day.is-today .cal-num { color: var(--accent); }
 .cal-grid.is-week .cal-meals { flex: 1; min-width: 0; }
@@ -809,7 +948,7 @@ body::after {
     bottom: calc(92px + env(safe-area-inset-bottom));
     font-size: 150px;
     line-height: 1;
-    opacity: 0.07;
+    opacity: 0.09;
     pointer-events: none;
     /* Behind the cards rather than over them: it shows in the gaps, and never
        sits on top of a meal name someone is trying to read. */
@@ -820,12 +959,13 @@ body::after {
 }
 
 .theme-group-title {
+    font-family: var(--font);
     font-size: 13px;
-    font-weight: 700;
-    letter-spacing: 0.06em;
+    font-weight: 500;
+    letter-spacing: 0;
     text-transform: uppercase;
     color: var(--muted);
-    margin: 22px 0 10px;
+    margin: 22px 0 8px;
 }
 .theme-group-title:first-of-type { margin-top: 6px; }
 
@@ -844,50 +984,62 @@ body::after {
 .theme-card {
     display: flex;
     flex-direction: column;
-    gap: 9px;
-    padding: 8px 8px 11px;
+    gap: 8px;
+    padding: 0;
     text-align: left;
-    background: var(--panel);
-    border: 1px solid var(--line);
+    color: var(--text);
+    background: none;
+    border: 0;
     border-radius: var(--radius);
-    box-shadow: var(--shadow);
     min-height: 0;
 }
-.theme-card.is-active {
-    border-color: var(--accent);
-    box-shadow: 0 0 0 2px var(--accent), var(--shadow);
-}
+.theme-card:active:not(:disabled) { opacity: 0.7; }
 
-/* The miniature: always drawn in the card's own theme, whatever the app is
-   in, which is why its colours are set inline rather than from the tokens. */
+/* The miniature: the page's own look with the card's accent, or the look a
+   theme pins. The accent pair is set on each card by app.js. */
 .theme-preview {
+    --pv-bg: var(--bg);
+    --pv-panel: var(--panel);
+    --pv-text: var(--text);
+    --pv-muted: var(--muted);
+    --pv-accent: var(--pv-accent-l);
+    --pv-on: var(--pv-on-l);
     position: relative;
     display: flex;
     flex-direction: column;
-    gap: 7px;
-    height: 92px;
+    gap: 8px;
+    height: 96px;
     padding: 10px;
-    border: 1px solid transparent;
-    border-radius: 11px;
+    background: var(--pv-bg);
+    border: 0.5px solid var(--line);
+    border-radius: 12px;
     overflow: hidden;
 }
+@media (prefers-color-scheme: dark) {
+    :root:not([data-scheme="light"]) .theme-preview { --pv-accent: var(--pv-accent-d); --pv-on: var(--pv-on-d); }
+}
+:root[data-scheme="dark"] .theme-preview { --pv-accent: var(--pv-accent-d); --pv-on: var(--pv-on-d); }
+.theme-preview.tp-light { --pv-bg: #f2f2f7; --pv-panel: #ffffff; --pv-text: #000000; --pv-muted: #6e6e73; --pv-accent: var(--pv-accent-l); --pv-on: var(--pv-on-l); }
+.theme-preview.tp-dark { --pv-bg: #000000; --pv-panel: #1c1c1e; --pv-text: #ffffff; --pv-muted: #98989f; --pv-accent: var(--pv-accent-d); --pv-on: var(--pv-on-d); }
 .tp-panel {
     display: flex;
     flex-direction: column;
     gap: 1px;
-    padding: 6px 8px;
-    border: 1px solid transparent;
+    padding: 6px 9px;
+    background: var(--pv-panel);
     border-radius: 8px;
     width: 72%;
 }
-.tp-day { font-size: 9.5px; font-weight: 650; }
-.tp-meal { font-size: 13px; font-weight: 700; }
+.tp-day { font-size: 9.5px; font-weight: 600; color: var(--pv-muted); }
+.tp-meal { font-size: 13px; font-weight: 700; color: var(--pv-accent); }
 .tp-button {
     align-self: flex-start;
     font-size: 10px;
-    font-weight: 700;
-    padding: 4px 9px;
-    border-radius: 7px;
+    font-weight: 650;
+    padding: 4px 11px;
+    border-radius: 999px;
+    background: var(--pv-accent);
+    color: var(--pv-on);
 }
 .tp-mark {
     position: absolute;
@@ -896,9 +1048,10 @@ body::after {
     font-size: 30px;
     line-height: 1;
 }
+.theme-card.is-active .theme-preview { box-shadow: 0 0 0 2.5px var(--accent); border-color: transparent; }
 
-.theme-label { display: flex; flex-direction: column; gap: 2px; padding: 0 4px; }
-.theme-name { font-weight: 650; font-size: 14.5px; }
+.theme-label { display: flex; flex-direction: column; gap: 1px; padding: 0 4px; }
+.theme-name { font-weight: 600; font-size: 14.5px; }
 .theme-note { font-size: 12px; color: var(--muted); }
 .theme-card.is-active .theme-name::after {
     content: '  ✓';
@@ -912,48 +1065,51 @@ body::after {
    one thing rather than two designs side by side. */
 .panel-card {
     background: var(--panel);
-    border: 1px solid var(--line);
     border-radius: var(--radius);
     box-shadow: var(--shadow);
     padding: 16px 18px;
     margin-bottom: 14px;
     min-width: 0;
 }
-.panel-head { display: flex; align-items: center; justify-content: space-between; gap: 12px; margin-bottom: 6px; }
-.panel-head h2 { font-size: 17px; }
+.panel-head { display: flex; align-items: center; justify-content: space-between; gap: 12px; margin-bottom: 8px; }
+.panel-head h2 { font-size: 20px; }
 .panel-label {
-    font-size: 12px;
-    font-weight: 700;
-    letter-spacing: 0.06em;
+    font-family: var(--font);
+    font-size: 13px;
+    font-weight: 600;
+    letter-spacing: 0;
     text-transform: uppercase;
     color: var(--muted);
     margin: 0 0 8px;
 }
 
 /* --- a two- or three-way switch, for the Meals views and the units --- */
+/* iOS's segmented control: a grey track, the chosen segment raised in white. */
 .segmented {
     display: flex;
-    gap: 4px;
-    padding: 4px;
+    gap: 2px;
+    padding: 2px;
     margin-bottom: 14px;
-    background: var(--panel-2);
-    border: 1px solid var(--line);
-    border-radius: 13px;
+    background: var(--fill);
+    border-radius: 9px;
 }
 .segmented button {
     flex: 1;
     background: transparent;
     border: 0;
-    border-radius: 9px;
-    padding: 8px 10px;
-    color: var(--muted);
-    font-weight: 600;
-    min-height: 38px;
-}
-.segmented button.is-active {
-    background: var(--panel);
+    border-radius: 7px;
+    padding: 6px 10px;
     color: var(--text);
-    box-shadow: var(--shadow);
+    font-size: 14px;
+    font-weight: 500;
+    min-height: 32px;
+}
+.segmented button:active:not(:disabled) { opacity: 0.6; }
+.segmented button.is-active {
+    background: var(--selected);
+    color: var(--text);
+    font-weight: 600;
+    box-shadow: 0 3px 8px rgba(0, 0, 0, 0.12), 0 3px 1px rgba(0, 0, 0, 0.04);
 }
 .segmented.compact { display: inline-flex; margin: 12px 0 0; }
 .segmented.compact button { flex: 0 0 auto; min-width: 58px; }
@@ -964,16 +1120,17 @@ body::after {
 
 .ov-clock { display: flex; flex-direction: column; gap: 14px; }
 .clock {
-    font-size: clamp(54px, 15vw, 104px);
-    font-weight: 700;
-    letter-spacing: -0.04em;
+    font-family: var(--font-display);
+    font-size: clamp(56px, 15vw, 108px);
+    font-weight: 600;
+    letter-spacing: -0.045em;
     line-height: 1;
     font-variant-numeric: tabular-nums;
 }
-.clock-date { margin-top: 6px; font-size: 19px; color: var(--muted); font-weight: 560; }
+.clock-date { margin-top: 6px; font-size: 19px; color: var(--accent); font-weight: 600; }
 
 /* Everything on today, in letters big enough for across the room. */
-.ov-today { display: flex; flex-direction: column; gap: 6px; border-top: 1px solid var(--line); padding-top: 12px; min-width: 0; }
+.ov-today { display: flex; flex-direction: column; gap: 6px; border-top: 0.5px solid var(--line); padding-top: 12px; min-width: 0; }
 .ov-today .panel-label { margin: 0 0 2px; }
 .ov-today-list { display: flex; flex-direction: column; gap: 6px; }
 .ov-today .wk-event, .ov-today .wk-dinner, .ov-today .wk-rem { font-size: 16.5px; }
@@ -992,12 +1149,12 @@ body::after {
     text-align: center;
     min-width: 0;
 }
-.wx-day.is-today { background: color-mix(in srgb, var(--accent) 10%, transparent); }
-.wx-dname { font-size: 11.5px; font-weight: 700; color: var(--muted); text-transform: uppercase; letter-spacing: 0.04em; }
+.wx-day.is-today { background: var(--tint); }
+.wx-dname { font-size: 12px; font-weight: 600; color: var(--muted); text-transform: uppercase; letter-spacing: 0.02em; }
 .wx-day.is-today .wx-dname { color: var(--accent); }
 .wx-dicon { font-size: 24px; line-height: 1.1; }
 .wx-now { display: flex; flex-direction: column; align-items: center; gap: 2px; }
-.wx-temp { font-size: 22px; font-weight: 700; letter-spacing: -0.02em; line-height: 1; }
+.wx-temp { font-family: var(--font-display); font-size: 22px; font-weight: 600; letter-spacing: -0.02em; line-height: 1; }
 .wx-label { font-size: 11.5px; color: var(--muted); font-weight: 560; display: none; }
 .wx-drange { font-size: 12.5px; font-variant-numeric: tabular-nums; display: flex; flex-direction: column; line-height: 1.25; }
 .wx-drange span { color: var(--muted); }
@@ -1019,7 +1176,7 @@ body::after {
         flex: 1;
         gap: 0;
         border-top: 0;
-        border-left: 1px solid var(--line);
+        border-left: 0.5px solid var(--line);
         padding: 0 0 0 26px;
         max-height: 190px;
         overflow-y: auto;
@@ -1065,28 +1222,30 @@ body::after {
     text-align: left;
     background: none;
     border: 0;
-    border-top: 1px solid var(--line);
+    border-top: 0.5px solid var(--line);
     border-radius: 0;
+    color: var(--text);
     padding: 10px 2px;
-    min-height: 52px;
+    min-height: 54px;
 }
 .member-row:first-child { border-top: 0; }
-.member-row:active { transform: none; background: var(--panel-2); }
+.member-row:active { opacity: 1; background: var(--fill); }
 .member-name { flex: 1; font-weight: 600; }
 
 .avatar {
     flex: 0 0 auto;
     display: inline-grid;
     place-items: center;
-    width: 34px;
-    height: 34px;
+    width: 36px;
+    height: 36px;
     border-radius: 50%;
-    font-weight: 700;
+    font-weight: 600;
     font-size: 15px;
+    letter-spacing: 0;
 }
 
 .swatches { border: 0; padding: 0; margin: 0 0 14px; display: flex; flex-wrap: wrap; gap: 10px; }
-.swatches legend { color: var(--muted); font-size: 13px; font-weight: 560; padding: 0 0 8px; }
+.swatches legend { color: var(--muted); font-size: 13px; font-weight: 500; padding: 0 0 8px; }
 .swatch { margin: 0; cursor: pointer; }
 .swatch input { position: absolute; opacity: 0; pointer-events: none; }
 .swatch-dot { display: block; width: 34px; height: 34px; border-radius: 50%; }
@@ -1109,12 +1268,12 @@ body::after {
     grid-template-columns: 52px minmax(0, 1fr);
     gap: 10px;
     padding: 10px 0;
-    border-top: 1px solid var(--line);
+    border-top: 0.5px solid var(--line);
 }
 .wk-day:first-child { border-top: 0; padding-top: 2px; }
 .wk-head { display: flex; flex-direction: column; align-items: flex-start; line-height: 1.1; }
-.wk-name { font-size: 12px; font-weight: 700; text-transform: uppercase; letter-spacing: 0.04em; color: var(--muted); }
-.wk-num { font-size: 24px; font-weight: 700; font-variant-numeric: tabular-nums; }
+.wk-name { font-size: 12px; font-weight: 600; text-transform: uppercase; letter-spacing: 0.02em; color: var(--muted); }
+.wk-num { font-family: var(--font-display); font-size: 24px; font-weight: 600; font-variant-numeric: tabular-nums; }
 .wk-day.is-today .wk-name,
 .wk-day.is-today .wk-num { color: var(--accent); }
 .wk-items { display: flex; flex-direction: column; gap: 4px; min-width: 0; }
@@ -1135,7 +1294,7 @@ body::after {
     padding: 3px 0;
     min-height: 0;
 }
-.wk-rem:active { transform: none; opacity: 0.7; }
+.wk-rem:active:not(:disabled) { opacity: 0.6; }
 .wk-event {
     padding: 4px 8px;
     border-left: 3px solid var(--ev);
@@ -1170,12 +1329,12 @@ body::after {
         flex-direction: column;
         gap: 8px;
         padding: 10px 9px;
-        border: 1px solid var(--line);
+        border: 0;
         border-radius: 12px;
         background: var(--panel-2);
     }
     .wk-day:first-child { padding-top: 10px; }
-    .wk-day.is-today { border-color: var(--accent); box-shadow: 0 0 0 1px var(--accent) inset; }
+    .wk-day.is-today { background: var(--tint); box-shadow: 0 0 0 1.5px var(--accent) inset; }
     .wk-head { flex-direction: row; align-items: baseline; gap: 6px; }
     .wk-num { font-size: 20px; }
     /* Names wrap in a column rather than being cut to "Piano le" -- between
@@ -1201,10 +1360,11 @@ body::after {
     text-align: left;
     background: none;
     border: 0;
-    border-top: 1px solid var(--line);
+    border-top: 0.5px solid var(--line);
     border-radius: 0;
-    padding: 10px 2px 10px 12px;
-    min-height: 54px;
+    color: var(--text);
+    padding: 10px 2px 10px 14px;
+    min-height: 56px;
     position: relative;
 }
 .event-row:first-child { border-top: 0; }
@@ -1218,7 +1378,7 @@ body::after {
     border-radius: 2px;
     background: var(--ev);
 }
-.event-row:active { transform: none; background: var(--panel-2); }
+.event-row:active { opacity: 1; background: var(--fill); }
 .event-when {
     flex: 0 0 auto;
     min-width: 76px;
@@ -1228,7 +1388,7 @@ body::after {
     font-variant-numeric: tabular-nums;
 }
 .event-main { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 1px; }
-.event-title { font-weight: 650; font-size: 16px; }
+.event-title { font-weight: 600; font-size: 16px; }
 .event-sub { font-size: 12.5px; color: var(--muted); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 
 .member-dots { display: inline-flex; gap: 3px; flex: 0 0 auto; }
@@ -1321,35 +1481,38 @@ body::after {
 }
 
 .sheet-label {
-    font-size: 12px;
-    font-weight: 700;
-    letter-spacing: 0.06em;
+    font-size: 13px;
+    font-weight: 500;
+    letter-spacing: 0;
     text-transform: uppercase;
     color: var(--muted);
     margin: 14px 0 4px;
 }
-.add-row { width: 100%; margin-top: 6px; text-align: left; color: var(--accent); }
+.add-row { width: 100%; margin-top: 8px; text-align: left; color: var(--accent); background: var(--tint); }
 
 /* Who: a chip per person in the event sheet, filled in their colour when
    chosen. */
 .who { border: 0; padding: 0; margin: 0 0 12px; display: flex; flex-wrap: wrap; gap: 8px; }
-.who legend { color: var(--muted); font-size: 13px; font-weight: 560; padding: 0 0 7px; }
+.who legend { color: var(--muted); font-size: 13px; font-weight: 500; padding: 0 0 7px; }
 .who-chip {
     display: inline-flex;
     align-items: center;
     gap: 7px;
     margin: 0;
-    padding: 5px 12px 5px 5px;
-    border: 1px solid var(--line);
+    padding: 4px 13px 4px 4px;
+    border: 1.5px solid transparent;
     border-radius: 999px;
+    background: var(--fill);
     color: var(--text);
-    font-size: 14px;
+    font-size: 15px;
+    font-weight: 500;
     cursor: pointer;
 }
 .who-chip input { position: absolute; opacity: 0; pointer-events: none; }
 .who-chip:has(input:checked) {
     border-color: var(--who);
-    background: color-mix(in srgb, var(--who) 22%, transparent);
+    background: color-mix(in srgb, var(--who) 18%, transparent);
+    font-weight: 600;
 }
 .who-chip:has(input:focus-visible) { outline: 2px solid var(--accent); outline-offset: 2px; }
 .avatar.small { width: 24px; height: 24px; font-size: 12px; }
@@ -1384,15 +1547,15 @@ body::after {
     .chore-col .chore-name { font-size: 17px; }
 }
 
-.chore-col { border-top: 4px solid var(--who); }
+/* A list as the Reminders app titles one: its name, big, in its colour. */
 .chore-head { display: flex; align-items: center; gap: 10px; }
-.chore-name { flex: 1; min-width: 0; font-size: 18px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.chore-count { font-size: 14px; font-weight: 650; color: var(--muted); font-variant-numeric: tabular-nums; }
+.chore-name { flex: 1; min-width: 0; font-size: 22px; color: var(--who); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.chore-count { font-family: var(--font-display); font-size: 22px; font-weight: 700; color: var(--who); font-variant-numeric: tabular-nums; }
 .chore-bar {
-    height: 6px;
+    height: 4px;
     margin: 12px 0 6px;
-    border-radius: 3px;
-    background: var(--panel-2);
+    border-radius: 2px;
+    background: var(--fill);
     overflow: hidden;
 }
 .chore-bar > span { display: block; height: 100%; background: var(--who); border-radius: 3px; transition: width 0.25s ease; }
@@ -1400,7 +1563,7 @@ body::after {
 
 .avatar.anyone { background: var(--panel-2); color: var(--muted); }
 
-.chore { display: flex; align-items: center; border-top: 1px solid var(--line); }
+.chore { display: flex; align-items: center; border-top: 0.5px solid var(--line); }
 .chore-list .chore:first-child,
 #today-chores .chore:first-child { border-top: 0; }
 .chore-tick {
@@ -1417,18 +1580,19 @@ body::after {
     min-height: 56px;
     color: var(--text);
 }
-.chore-tick:active { transform: none; background: var(--panel-2); }
+.chore-tick:active:not(:disabled) { opacity: 1; background: var(--fill); }
+/* Reminders' ring: grey until ticked, then filled in the list's colour. */
 .chore-box {
     flex: 0 0 auto;
-    width: 28px;
-    height: 28px;
+    width: 26px;
+    height: 26px;
     border-radius: 50%;
-    border: 2.5px solid var(--who);
+    border: 2px solid var(--faint);
     display: grid;
     place-items: center;
     transition: background 0.15s ease;
 }
-.chore.is-done .chore-box { background: var(--who); }
+.chore.is-done .chore-box { background: var(--who); border-color: var(--who); }
 .chore.is-done .chore-box::after {
     content: '';
     width: 7px;
@@ -1439,7 +1603,7 @@ body::after {
     transform: rotate(45deg);
 }
 .chore-text { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 1px; }
-.chore-title { font-weight: 620; font-size: 16px; overflow-wrap: break-word; hyphens: auto; }
+.chore-title { font-weight: 450; font-size: 16.5px; overflow-wrap: break-word; hyphens: auto; }
 .chore.is-done .chore-title { text-decoration: line-through; color: var(--muted); }
 .chore-when { font-size: 12.5px; color: var(--muted); }
 .chore.is-late .chore-when { color: var(--danger); font-weight: 600; }
@@ -1450,51 +1614,46 @@ body::after {
     padding: 0;
     background: none;
     border: 0;
-    color: var(--muted);
+    color: var(--accent);
     font-size: 17px;
 }
 .panel-count { font-weight: 600; letter-spacing: 0; text-transform: none; margin-left: 4px; }
 
 /* The days of the week in the chore sheet: seven toggles in a row. */
 .weekdays { border: 0; padding: 0; margin: 0 0 12px; display: grid; grid-template-columns: repeat(7, minmax(0, 1fr)); gap: 5px; }
-.weekdays legend { color: var(--muted); font-size: 13px; font-weight: 560; padding: 0 0 7px; }
+.weekdays legend { color: var(--muted); font-size: 13px; font-weight: 500; padding: 0 0 7px; }
 .day-chip { margin: 0; cursor: pointer; }
 .day-chip input { position: absolute; opacity: 0; pointer-events: none; }
 .day-chip span {
     display: grid;
     place-items: center;
     min-height: 40px;
-    border: 1px solid var(--line);
-    border-radius: 10px;
+    border-radius: 50%;
+    aspect-ratio: 1;
+    background: var(--fill);
     color: var(--text);
     font-size: 13px;
     font-weight: 600;
 }
-.day-chip input:checked + span { background: var(--btn-top); border-color: var(--btn-bottom); color: var(--on-primary); }
+.day-chip input:checked + span { background: var(--accent); color: var(--on-accent); }
 .day-chip input:focus-visible + span { outline: 2px solid var(--accent); outline-offset: 2px; }
 
 /* ------------------------------------------------------------ on iPhone -- */
 
 .feed-steps { margin: 0 0 12px; padding-left: 20px; line-height: 1.6; }
 .feed-link input { flex: 1; min-width: 0; font-size: 13px; font-family: ui-monospace, SFMono-Regular, Menlo, monospace; }
-.feed-local { color: var(--text); background: var(--panel-2); border-radius: 10px; padding: 10px 12px; }
+.feed-local { color: var(--text); background: var(--tint); border-radius: 10px; padding: 10px 12px; }
 
 /* The Repeats buttons in the reminder sheet. */
 .repeat-pick { border: 0; padding: 0; margin: 0 0 12px; }
-.repeat-pick legend { color: var(--muted); font-size: 13px; font-weight: 560; padding: 0 0 7px; }
+.repeat-pick legend { color: var(--muted); font-size: 13px; font-weight: 500; padding: 0 0 7px; }
 .repeat-pick .segmented { margin: 0; }
 /* Five choices on a phone's width: tighter, and each kept to one line. */
 .repeat-pick .segmented button { padding: 8px 2px; font-size: 13px; white-space: nowrap; }
 
 /* A choice, not a tab: the picked one is filled in the theme's button colour
    with a tick, because a slightly lighter panel is invisible on some themes. */
-.repeat-pick .segmented button.is-active,
-.segmented.compact button.is-active {
-    background: var(--btn-top);
-    color: var(--on-primary);
-    box-shadow: 0 2px 8px var(--glow);
-}
-.repeat-pick .segmented button.is-active::before { content: '✓ '; }
+/* The chosen one reads plainly in Apple's segmented style, so no tick. */
 
 /* ------------------------------------------------------------- contacts -- */
 
@@ -1503,16 +1662,16 @@ body::after {
     border-color: var(--who);
     background: color-mix(in srgb, var(--who) 22%, transparent);
 }
-.book-filter .who-chip { background: none; padding: 5px 12px 5px 5px; }
+.book-filter .who-chip { padding: 4px 13px 4px 4px; }
 .book-filter .who-chip.no-avatar { padding-left: 12px; }
 
 .contact-card { padding-top: 4px; padding-bottom: 4px; }
 .contact-letter {
-    color: var(--accent);
+    color: var(--muted);
     font-size: 13px;
-    font-weight: 700;
+    font-weight: 600;
     padding: 12px 2px 4px;
-    border-top: 1px solid var(--line);
+    border-top: 0.5px solid var(--line);
 }
 .contact-letter:first-child { border-top: 0; }
 .contact-row { border-top: 0; }
@@ -1541,9 +1700,9 @@ button.mini, .ct-photo-pick {
 .ct-photo-pick {
     display: inline-flex; align-items: center;
     margin: 0;
-    color: var(--text);
-    font-weight: 560;
-    border: 1px solid var(--line);
+    color: var(--accent);
+    font-weight: 590;
+    background: var(--tint);
     border-radius: var(--radius-sm);
     cursor: pointer;
 }
@@ -1558,15 +1717,15 @@ button.mini, .ct-photo-pick {
     font-size: 14px;
     padding: 9px 10px;
     border-radius: var(--radius-sm);
-    background: color-mix(in srgb, var(--accent) 12%, transparent);
+    background: var(--tint);
 }
 .ct-group { border: 0; padding: 0; margin: 0 0 14px; }
-.ct-group legend { color: var(--muted); font-size: 13px; font-weight: 560; padding: 0 0 7px; }
+.ct-group legend { color: var(--muted); font-size: 13px; font-weight: 500; padding: 0 0 7px; }
 .ct-line { display: flex; gap: 8px; align-items: center; margin-bottom: 8px; }
 .ct-line select { flex: 0 0 34%; max-width: 150px; }
 .ct-line input { flex: 1; min-width: 0; }
 .ct-line .ct-remove { flex: 0 0 auto; padding: 6px 10px; color: var(--danger); border-color: transparent; background: none; font-size: 20px; line-height: 1; }
-.ct-address { border: 1px solid var(--line); border-radius: var(--radius-sm); padding: 10px; margin-bottom: 8px; display: grid; gap: 8px; }
+.ct-address { border: 0.5px solid var(--line); border-radius: var(--radius-sm); padding: 10px; margin-bottom: 8px; display: grid; gap: 8px; }
 .ct-address .ct-line { margin: 0; }
 .ct-address .row input { min-width: 0; }
 .ct-bday select, .ct-bday input { flex: 1; min-width: 0; }

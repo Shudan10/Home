@@ -2331,61 +2331,35 @@ async function copyField(input) {
  * colours side by side do not tell anybody what the Plan tab will look like;
  * a miniature of the Plan tab does.
  */
+/*
+ * A theme's card: a small picture of the app in it. Drawn in the page's own
+ * light or dark look -- or the one a theme pins -- with the theme's accent,
+ * so a card shows what choosing it would look like right now.
+ */
 function themeCard(theme, active) {
-    const t = theme.t;
-    const card = document.createElement('button');
+    const card = el('button', `theme-card${active ? ' is-active' : ''}`);
     card.type = 'button';
-    card.className = `theme-card${active ? ' is-active' : ''}`;
     card.dataset.theme = theme.id;
     card.setAttribute('aria-pressed', String(active));
 
-    const preview = document.createElement('span');
-    preview.className = 'theme-preview';
-    preview.style.background = `${t.grad}, ${t.bg}`;
-    preview.style.borderColor = t.line;
+    const preview = el('span', `theme-preview${theme.scheme ? ` tp-${theme.scheme}` : ''}`);
+    preview.style.setProperty('--pv-accent-l', theme.accent[0]);
+    preview.style.setProperty('--pv-accent-d', theme.accent[1]);
+    preview.style.setProperty('--pv-on-l', theme.on[0]);
+    preview.style.setProperty('--pv-on-d', theme.on[1]);
 
-    const panel = document.createElement('span');
-    panel.className = 'tp-panel';
-    panel.style.background = t.panel;
-    panel.style.borderColor = t.line;
-    const day = document.createElement('span');
-    day.className = 'tp-day';
-    day.style.color = t.muted;
-    day.textContent = 'Friday';
-    const meal = document.createElement('span');
-    meal.className = 'tp-meal';
-    meal.style.color = t.dinner;
-    meal.textContent = 'Tacos';
-    panel.append(day, meal);
-
-    const button = document.createElement('span');
-    button.className = 'tp-button';
-    button.style.background = `linear-gradient(180deg, ${t.btnTop}, ${t.btnBottom})`;
-    button.style.color = t.onPrimary;
-    button.textContent = 'Random';
-
-    preview.append(panel, button);
+    const panel = el('span', 'tp-panel');
+    panel.append(el('span', 'tp-day', 'Friday'), el('span', 'tp-meal', 'Tacos'));
+    preview.append(panel, el('span', 'tp-button', 'Add'));
     if (theme.mark) {
-        const mark = document.createElement('span');
-        mark.className = 'tp-mark';
+        const mark = el('span', 'tp-mark', theme.mark);
         mark.setAttribute('aria-hidden', 'true');
-        mark.textContent = theme.mark;
         preview.append(mark);
     }
 
-    const label = document.createElement('span');
-    label.className = 'theme-label';
-    const name = document.createElement('span');
-    name.className = 'theme-name';
-    name.textContent = theme.motif ? `${theme.motif} ${theme.name}` : theme.name;
-    label.append(name);
-    if (theme.note) {
-        const note = document.createElement('span');
-        note.className = 'theme-note';
-        note.textContent = theme.note;
-        label.append(note);
-    }
-
+    const label = el('span', 'theme-label');
+    label.append(el('span', 'theme-name', theme.motif ? `${theme.motif} ${theme.name}` : theme.name));
+    if (theme.note) label.append(el('span', 'theme-note', theme.note));
     card.append(preview, label);
     return card;
 }

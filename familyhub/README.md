@@ -85,12 +85,18 @@ installs keep their data; only the name on screen changed.
   different meats, but they are still tacos, and one of them on Tuesday stops
   another appearing on Friday. The rules are a short list at the top of
   `lib/store.js` (`WEEKLY_LIMITS`); adding another is one line.
-- **Themes.** Colours — Blue, Black, White, Red, Green, Purple, Orange, Pink
-  and Teal — and holidays from New Year's round to Christmas, each with its own
-  palette and a small mark of the season. Blue, the default, follows the
-  device's light or dark setting; the rest choose for themselves. Saved per
-  device, so each phone or iPad in the house can have its own. All of them are
-  described in one place, `public/themes.js`.
+- **The look.** Apple's own apps': the system font, iOS's grey page with
+  white cards (black and near-black in dark mode, following the device),
+  hairline separators, a large title, a blurred tab bar on a phone and a
+  sidebar on a landscape iPad, switches, and segmented controls.
+- **Themes.** A theme is the accent colour: the buttons, the selected tab,
+  today on the calendar, the dinner names. Blue (the default), Red, Green,
+  Purple, Orange, Pink and Teal follow the device's light or dark setting;
+  Black is always dark and White always light. Holidays from New Year's round
+  to Christmas add a wash of their colour over the page, a motif by the title
+  and a faint mark of the season in the corner. Saved per device, so each
+  phone or iPad in the house can have its own. All of them are described in
+  one place, `public/themes.js`.
 - **Installs to the home screen.** It is a PWA, so Add to Home Screen gives it
   an icon and no browser chrome.
 

@@ -16,9 +16,12 @@
 
 <!-- iOS still reads these rather than the manifest for standalone mode. -->
 <meta name="apple-mobile-web-app-capable" content="yes">
-<meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+<!-- "default": the status bar takes the page's colour, light or dark, with
+     text that reads on it. -->
+<meta name="apple-mobile-web-app-status-bar-style" content="default">
 <meta name="apple-mobile-web-app-title" content="Family Hub">
-<meta name="theme-color" content="#0b1b3a">
+<meta name="theme-color" content="#f2f2f7" media="(prefers-color-scheme: light)">
+<meta name="theme-color" content="#000000" media="(prefers-color-scheme: dark)">
 
 <!-- Last in the head, and not deferred: it puts the saved theme on the page
      before anything is drawn, and it needs the theme-color tag above to exist
@@ -270,6 +273,11 @@
   <!-- Bottom bar rather than top tabs: this is a phone app, and the bottom of
        a 6.1" screen is the part a thumb reaches without re-gripping. -->
   <nav class="tabbar">
+    <!-- The name at the top of the sidebar on an iPad; a phone's dock has no room for it. -->
+    <div class="brand" aria-hidden="true">
+      <img src="icons/icon-192.png" alt="" width="30" height="30">
+      <span>Family Hub</span>
+    </div>
     <button class="tab is-active" data-view="today">
       <svg class="tab-icon" xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 10.5 12 3l9 7.5"/><path d="M5 9.5V20h14V9.5"/><path d="M10 20v-6h4v6"/></svg><span>Overview</span>
     </button>
