@@ -542,3 +542,240 @@ textarea:focus {
 @media (max-width: 640px) {
     .us-steps { grid-template-columns: repeat(2, minmax(0, 1fr)); }
 }
+
+/* ------------------------------------------------------------- the dock -- */
+/*
+ * On a phone the sidebar gives way to a dock along the bottom: Apps, Network,
+ * Overview, System and Update Queue. Apps, Network and System open a list
+ * page holding the sidebar's own rows (moved there by app.js, not copied).
+ */
+
+/* The sidebar wraps each group so it can be moved as one; on a wide screen
+   that changes nothing about how it looks. */
+.nav-group { display: flex; flex-direction: column; gap: 2px; }
+.nav .nav-group > .nav-group-title:first-child { margin-top: 14px; }
+
+.dock, .dock-back, .m-list-page { display: none; }
+
+@media (max-width: 860px) {
+    .sidebar, .sidebar-scrim, #sidebar-open { display: none !important; }
+
+    .dock {
+        display: flex;
+        position: fixed;
+        z-index: 30;
+        left: 0;
+        right: 0;
+        bottom: 0;
+        padding: 6px max(6px, env(safe-area-inset-right)) max(6px, env(safe-area-inset-bottom)) max(6px, env(safe-area-inset-left));
+        background: color-mix(in srgb, var(--panel) 82%, transparent);
+        -webkit-backdrop-filter: saturate(180%) blur(20px);
+        backdrop-filter: saturate(180%) blur(20px);
+        border-top: 0.5px solid var(--line);
+    }
+    .dock-item {
+        position: relative;
+        flex: 1 1 0;
+        min-width: 0;
+        display: flex;
+        flex-direction: column;
+        align-items: center;
+        gap: 3px;
+        padding: 4px 0 2px;
+        min-height: 50px;
+        border: 0;
+        border-radius: 10px;
+        background: none;
+        color: var(--muted);
+        font: inherit;
+        font-size: 10px;
+        font-weight: 500;
+        letter-spacing: -0.01em;
+        cursor: pointer;
+        -webkit-tap-highlight-color: transparent;
+    }
+    .dock-item svg {
+        width: 25px;
+        height: 25px;
+        fill: none;
+        stroke: currentColor;
+        stroke-width: 1.7;
+        stroke-linecap: round;
+        stroke-linejoin: round;
+    }
+    .dock-item span { max-width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+    .dock-item.active { color: var(--accent); }
+    .dock-item:hover:not(:disabled) { background: none; box-shadow: none; }
+    .dock-count {
+        position: absolute;
+        top: 0;
+        left: calc(50% + 6px);
+        min-width: 18px;
+        padding: 0 5px;
+        border-radius: 999px;
+        background: var(--danger);
+        color: #fff;
+        font-style: normal;
+        font-size: 11px;
+        font-weight: 700;
+        line-height: 18px;
+        text-align: center;
+    }
+    .dock-count[hidden] { display: none; }
+
+    /* Messages and the queue's peek float above the dock, not over it. */
+    .toast { bottom: calc(84px + var(--peek-h, 0px) + env(safe-area-inset-bottom)); }
+    .queue-peek { bottom: calc(76px + env(safe-area-inset-bottom)); right: 16px; }
+
+    /* Room under every page for the dock, so the last card is never under it. */
+    main { padding-bottom: calc(84px + env(safe-area-inset-bottom)); }
+
+    /* Back to the list a page was opened from. */
+    .topbar { gap: 4px; }
+    .dock-back:not([hidden]) {
+        display: inline-flex;
+        align-items: center;
+        gap: 0;
+        margin-left: -8px;
+        padding: 6px 6px 6px 0;
+        border: 0;
+        background: none;
+        color: var(--accent);
+        font: inherit;
+        font-size: 16px;
+        cursor: pointer;
+        flex: 0 0 auto;
+    }
+    .dock-back svg { width: 26px; height: 26px; fill: none; stroke: currentColor; stroke-width: 2.2; stroke-linecap: round; stroke-linejoin: round; }
+    .dock-back:hover:not(:disabled) { background: none; box-shadow: none; }
+
+    /* A page's tabs on one line, the width of the screen, sliding sideways
+       when there are more than fit. Wrapped onto two lines they read as two
+       rows of unrelated buttons. */
+    .subnav {
+        display: flex;
+        flex-wrap: nowrap;
+        width: 100%;
+        overflow-x: auto;
+        scrollbar-width: none;
+    }
+    .subnav::-webkit-scrollbar { display: none; }
+    .subtab-btn { flex: 1 0 auto; white-space: nowrap; }
+
+    /* ---- the list pages: grouped rows, as in Settings on an iPhone ---- */
+    .m-list-page.active { display: block; }
+    .m-list .nav-group {
+        gap: 0;
+        background: var(--panel);
+        border-radius: var(--radius);
+        box-shadow: var(--shadow-1);
+        overflow: hidden;
+    }
+    /* The page title already says which list this is. */
+    .m-list .nav-group-title { display: none; }
+    .m-list .nav-row {
+        position: relative;
+        min-height: 54px;
+        padding: 0 14px 0 0;
+        gap: 10px;
+        border-radius: 0;
+        background: none;
+    }
+    /* Hairlines between rows, starting under the name as on iOS. */
+    .m-list .nav-row + .nav-row::after {
+        content: "";
+        position: absolute;
+        top: 0;
+        left: 58px;
+        right: 0;
+        border-top: 0.5px solid var(--line);
+    }
+    .m-list .nav-row.active,
+    .m-list .nav-row:hover { background: none; }
+    .m-list .nav-row:active { background: var(--fill); }
+    .m-list .nav-item,
+    .m-list .nav-row.active .nav-item {
+        gap: 12px;
+        min-height: 54px;
+        padding: 0 0 0 14px;
+        border-radius: 0;
+        color: var(--text);
+        font-size: 17px;
+        font-weight: 400;
+    }
+    /* Each icon on a tile of the accent colour. */
+    .m-list .nav-item svg,
+    .m-list .nav-row.active .nav-item svg {
+        box-sizing: content-box;
+        width: 19px;
+        height: 19px;
+        flex: 0 0 19px;
+        padding: 6px;
+        border-radius: 8px;
+        background: var(--accent);
+        color: var(--on-accent, #fff);
+        /* Line icons, as in the sidebar (whose rule stops at its edge). */
+        fill: none;
+        stroke: currentColor;
+        stroke-width: 1.8;
+        stroke-linecap: round;
+        stroke-linejoin: round;
+    }
+    /* The dot moves to after the name, where it reads as that app's status. */
+    /* Logs, Backups and Settings are not services, so have no status. */
+    .m-list .nav-dot:not([data-health]) { display: none; }
+    .m-list .nav-dot { order: 3; width: 9px; height: 9px; flex-basis: 9px; margin-right: 2px; }
+    .m-list .nav-row.active .nav-dot { border-color: var(--line); }
+    .m-list .nav-item .label { order: 2; }
+    /* The arrow goes last in the row, after any switch, as on iOS. A
+       pseudo-element of the row itself, so app.js sends a tap on it on to
+       the row's button. */
+    .m-list .nav-row::before,
+    .m-list .nav-row.active::before {
+        display: block;
+        position: static;
+        content: "";
+        order: 99;
+        flex: 0 0 8px;
+        width: 8px;
+        height: 8px;
+        inset: auto;
+        margin: 0 2px 0 4px;
+        border-radius: 0;
+        box-shadow: none;
+        background: none;
+        border-top: 2px solid var(--dim, var(--muted));
+        border-right: 2px solid var(--dim, var(--muted));
+        transform: rotate(45deg);
+        opacity: 0.6;
+    }
+    .m-list .nav-install { font-size: 13px; padding: 4px 12px; }
+    .m-list .nav-row.active .switch input:checked + .track { background: var(--ok); }
+    /* Update Queue has its own place in the dock. */
+    .m-list .nav-row:has([data-tab="queue"]) { display: none; }
+
+    .m-foot .sidebar-foot {
+        position: static;
+        display: flex;
+        align-items: center;
+        justify-content: center;
+        gap: 10px;
+        margin-top: 22px;
+        padding: 0;
+        border: 0;
+        background: none;
+    }
+    .m-foot #logout:not([hidden]) {
+        display: block;
+        order: 3;
+        flex: 1 0 100%;
+        min-height: 48px;
+        margin-top: 10px;
+        border: 0;
+        border-radius: var(--radius);
+        background: var(--panel);
+        box-shadow: var(--shadow-1);
+        color: var(--danger);
+        font-size: 17px;
+    }
+}

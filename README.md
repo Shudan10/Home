@@ -204,6 +204,12 @@ device. **Global settings › Appearance** pins it to Light or Dark and picks a
 theme — the accent colour, the same set Family Hub has, holidays included.
 Both are saved in the browser, so each computer or phone keeps its own.
 
+On a phone, or added to its home screen, the sidebar gives way to a dock along
+the bottom: **Apps**, **Network**, **Overview**, **System** and **Update
+Queue**. Apps, Network and System each open a list, with each app's status
+and switch on its row; tap a row to open it, and the arrow at the top goes
+back.
+
 ## Backups
 
 **System › Backups** backs up everything the panel and its apps need to be put

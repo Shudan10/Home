@@ -84,6 +84,7 @@
         </button>
       </div>
 
+      <div class="nav-group" data-group="apps">
       <p class="nav-group-title">Apps</p>
       <div class="nav-row">
         <button class="nav-item" data-tab="nextcloud" title="Nextcloud">
@@ -141,6 +142,9 @@
         </label>
       </div>
 
+      </div>
+
+      <div class="nav-group" data-group="network">
       <p class="nav-group-title">Network</p>
       <!-- No switch: the connector runs while an account is connected and stops
            when it is disconnected, so a switch of its own could only disagree. -->
@@ -159,8 +163,11 @@
         </button>
       </div>
 
+      </div>
+
       <!-- The panel's own screens, with the apps rather than in the top bar,
            so everything is in the one menu. -->
+      <div class="nav-group" data-group="system">
       <p class="nav-group-title">System</p>
       <div class="nav-row">
         <button class="nav-item" data-tab="logs" title="All logs">
@@ -192,6 +199,7 @@
         </button>
       </div>
 
+      </div>
     </nav>
 
     <div class="sidebar-foot">
@@ -204,10 +212,40 @@
 
   <div class="sidebar-scrim" id="sidebar-scrim" hidden></div>
 
+  <!-- A phone's way round the panel, in place of the sidebar. -->
+  <nav class="dock" id="dock" aria-label="Sections">
+    <button type="button" class="dock-item" data-dock="apps">
+      <svg viewBox="0 0 24 24" aria-hidden="true"><rect x="3.5" y="3.5" width="7" height="7" rx="1.8"/><rect x="13.5" y="3.5" width="7" height="7" rx="1.8"/><rect x="3.5" y="13.5" width="7" height="7" rx="1.8"/><rect x="13.5" y="13.5" width="7" height="7" rx="1.8"/></svg>
+      <span>Apps</span>
+    </button>
+    <button type="button" class="dock-item" data-dock="network">
+      <svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="9"/><path d="M3 12h18M12 3a15 15 0 010 18a15 15 0 010-18z"/></svg>
+      <span>Network</span>
+    </button>
+    <button type="button" class="dock-item active" data-dock="overview">
+      <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 11l9-8 9 8"/><path d="M5 10v10h14V10"/><path d="M9 20v-6h6v6"/></svg>
+      <span>Overview</span>
+    </button>
+    <button type="button" class="dock-item" data-dock="system">
+      <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 7h10M18 7h2M4 17h4M12 17h8"/><circle cx="16" cy="7" r="2.2"/><circle cx="10" cy="17" r="2.2"/></svg>
+      <span>System</span>
+    </button>
+    <button type="button" class="dock-item" data-dock="queue">
+      <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 6h11M4 12h11M4 18h7M18 14v6M15 17l3 3 3-3"/></svg>
+      <span>Update Queue</span>
+      <i class="dock-count" id="dock-queue-count" hidden>0</i>
+    </button>
+  </nav>
+
   <div class="content">
     <header class="topbar">
       <button id="sidebar-open" class="icon-button" aria-label="Open menu" title="Menu">
         <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 6h16M4 12h16M4 18h16"/></svg>
+      </button>
+      <!-- On a phone: back from an app's page to the list it was opened from. -->
+      <button id="dock-back" class="dock-back" type="button" hidden>
+        <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M15 5l-7 7 7 7"/></svg>
+        <span id="dock-back-label">Apps</span>
       </button>
       <h1 id="page-title">Overview</h1>
 
@@ -217,6 +255,24 @@
     <div id="update-banner" class="update-banner" role="status" hidden></div>
 
     <main>
+
+    <!-- -------------------------------------------- the dock's list pages -->
+    <!--
+      On a phone the sidebar gives way to the dock along the bottom, and Apps,
+      Network and System each open one of these: the sidebar's own rows,
+      moved in (not copied, so every dot, switch and Install button stays the
+      one the rest of the panel updates) and moved back on a wide screen.
+    -->
+    <section id="tab-m-apps" class="tab m-list-page" data-title="Apps">
+      <div class="m-list" data-holds="apps"></div>
+    </section>
+    <section id="tab-m-network" class="tab m-list-page" data-title="Network">
+      <div class="m-list" data-holds="network"></div>
+    </section>
+    <section id="tab-m-system" class="tab m-list-page" data-title="System">
+      <div class="m-list" data-holds="system"></div>
+      <div class="m-foot" data-holds="foot"></div>
+    </section>
 
     <!-- -------------------------------------------------------- overview -->
     <!--

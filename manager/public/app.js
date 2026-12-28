@@ -258,7 +258,9 @@ const SIDEBAR_KEY = 'quickstart-home-sidebar';
 const MOBILE = () => window.matchMedia('(max-width: 860px)').matches;
 
 function selectTab(name) {
-    let title = name;
+    // The dock's list pages are a phone's; on a wide screen the sidebar is.
+    if (name.startsWith('m-') && !MOBILE()) name = 'overview';
+    let title = document.getElementById(`tab-${name}`)?.dataset.title ?? name;
     for (const item of document.querySelectorAll('.nav-item')) {
         const active = item.dataset.tab === name;
         item.classList.toggle('active', active);
@@ -270,6 +272,7 @@ function selectTab(name) {
         tab.classList.toggle('active', tab.id === `tab-${name}`);
     }
     $('page-title').textContent = title;
+    markDock(name);
     // Read on arrival rather than polled: nothing on it changes by itself.
     if (name === 'global') {
         loadGlobal().catch(() => {});
@@ -298,6 +301,83 @@ function selectTab(name) {
 for (const item of document.querySelectorAll('.nav-item')) {
     item.addEventListener('click', () => selectTab(item.dataset.tab));
 }
+
+// --- the dock (narrow screens) ---
+
+/*
+ * Five places along the bottom of a phone: Apps, Network, Overview, System and
+ * Update Queue. Apps, Network and System are lists, and the rows in them are
+ * the sidebar's own, moved over, so the dots, switches and Install buttons the
+ * rest of the panel keeps up to date are the ones on screen. A wide screen
+ * gets them back.
+ */
+const DOCK_LISTS = { apps: 'Apps', network: 'Network', system: 'System' };
+
+/** Which dock button a page belongs under: its sidebar group, or itself. */
+function dockOf(tab) {
+    if (tab === 'overview' || tab === 'queue') return tab;
+    if (tab.startsWith('m-')) return tab.slice(2);
+    return document.querySelector(`.nav-item[data-tab="${CSS.escape(tab)}"]`)?.closest('.nav-group')?.dataset.group ?? 'overview';
+}
+
+function markDock(tab) {
+    const dock = dockOf(tab);
+    for (const b of document.querySelectorAll('.dock-item')) b.classList.toggle('active', b.dataset.dock === dock);
+    // An app's page, opened from a list, has a way back to it.
+    const back = $('dock-back');
+    const child = !tab.startsWith('m-') && DOCK_LISTS[dock];
+    back.hidden = !child;
+    if (child) {
+        $('dock-back-label').textContent = DOCK_LISTS[dock];
+        back.dataset.to = `m-${dock}`;
+    }
+}
+
+function placeNav() {
+    const mobile = MOBILE();
+    const nav = el('.nav', $('sidebar'));
+    for (const group of document.querySelectorAll('.nav-group')) {
+        const home = mobile ? document.querySelector(`.m-list[data-holds="${group.dataset.group}"]`) : nav;
+        if (group.parentElement !== home) home.appendChild(group);
+    }
+    const foot = document.querySelector('.sidebar-foot');
+    const footHome = mobile ? document.querySelector('.m-foot') : $('sidebar');
+    if (foot.parentElement !== footHome) footHome.appendChild(foot);
+    // A list page left open when the window grows has nothing in it any more.
+    const open = document.querySelector('.tab.active')?.id?.replace(/^tab-/, '') ?? 'overview';
+    if (!mobile && open.startsWith('m-')) selectTab('overview');
+    else markDock(open);
+}
+placeNav();
+// Both: some browsers skip the media query's own event when a window is
+// resized past it, and placeNav does nothing when nothing needs moving.
+window.matchMedia('(max-width: 860px)').addEventListener('change', placeNav);
+window.addEventListener('resize', placeNav);
+
+for (const b of document.querySelectorAll('.dock-item')) {
+    b.addEventListener('click', () => {
+        const to = b.dataset.dock;
+        selectTab(DOCK_LISTS[to] ? `m-${to}` : to);
+        window.scrollTo({ top: 0 });
+    });
+}
+$('dock-back').addEventListener('click', () => selectTab($('dock-back').dataset.to));
+
+// A tap anywhere on a list row but its switch or Install button opens it,
+// the arrow at its end included.
+for (const list of document.querySelectorAll('.m-list')) {
+    list.addEventListener('click', (event) => {
+        if (event.target.closest('.switch, .nav-install, .nav-item')) return;
+        event.target.closest('.nav-row')?.querySelector('.nav-item')?.click();
+    });
+}
+
+// The count beside Update Queue, shown on the dock's button too.
+new MutationObserver(() => {
+    const src = $('queue-count');
+    $('dock-queue-count').textContent = src.textContent;
+    $('dock-queue-count').hidden = src.hidden;
+}).observe($('queue-count'), { attributes: true, childList: true, characterData: true, subtree: true });
 
 // --- sub-tabs (panels inside one destination) ---
 
