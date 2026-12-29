@@ -2630,6 +2630,14 @@ function renderTunnel() {
 
     // Published names.
     const list = $('tunnel-routes');
+    // A home-only name answers from Cloudflare at once, but anything that
+    // looked it up before it existed (often the home router itself) keeps
+    // the "not found" for the zone's 30-minute negative-answer time.
+    const settlingUntil = (r) => {
+        const done = Date.parse(r.createdAt) + 30 * 60 * 1000;
+        if (!r.local || !(done > Date.now())) return '';
+        return new Date(done).toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' });
+    };
     if (!t.routes.length) {
         list.innerHTML = '<p class="muted">Nothing yet. Pick something below and give it a name.</p>';
     } else {
@@ -2641,6 +2649,7 @@ function renderTunnel() {
                         ${r.local ? '<span class="tag route-home" title="Points at this machine on your home network: works on your Wi-Fi and over your router\'s VPN, never from the internet.">home only</span>' : ''}
                         <span class="muted">${escapeHtml(r.label)}${r.service === 'custom' ? ` · ${escapeHtml(r.origin)}` : ''}</span>
                         ${r.appOff ? '<span class="muted route-warn">switched off, so this shows an error until it is started</span>' : ''}
+                        ${settlingUntil(r) ? `<span class="muted route-warn">just published: if it says “not found”, give it until ${escapeHtml(settlingUntil(r))}</span>` : ''}
                     </div>
                     <button type="button" class="ghost danger" data-unpublish="${escapeHtml(r.hostname)}">Take offline</button>
                 </div>`,
@@ -2696,7 +2705,7 @@ function renderPublishForm() {
     const zoneName = t.zones.find((z) => z.id === $('pub-zone').value)?.name ?? '';
     const sub = $('pub-sub').value.trim().toLowerCase();
     const where = $('pub-local').checked
-        ? ', on your home Wi-Fi and over your router’s VPN only. From anywhere else it leads nowhere.'
+        ? ', on your home Wi-Fi and over your router’s VPN only. From anywhere else it leads nowhere. A new name can take up to 30 minutes to start working: a phone or router that looked it up too early remembers “not found” for that long.'
         : '';
     $('pub-preview').textContent = zoneName
         ? `It will be at https://${sub ? `${sub}.` : ''}${zoneName}${sub ? '' : ' (the domain itself, since the name is empty)'}${where}`
