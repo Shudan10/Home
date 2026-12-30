@@ -23,8 +23,9 @@ More apps will be added.
 running, and a switch for each thing. It holds the Docker socket, so it is
 password-protected and that is not optional.
 
-**Nextcloud** — your own cloud for files, photos, calendars and contacts, with
-its own database, Redis cache and preview generator. The panel switches the
+**Nextcloud** — your own cloud for files and photos, installed as Nextcloud
+ships it (Dashboard, Files, Photos and Activity; anything else, such as
+Calendar or Contacts, is one click away on its Apps page), with its own database, Redis cache and preview generator. The panel switches the
 preview providers on for you every time Nextcloud starts, so video thumbnails
 (via ffmpeg), PDFs and the whole image set including iPhone HEIC and HEIF, TIFF
 and SVG (via Imaginary) work without touching a config file. Nextcloud's own
