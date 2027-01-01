@@ -215,6 +215,39 @@ async function wantedTrustedNames() {
 }
 
 /**
+ * Jellyfin's transcoding settings, changed before it is started (see
+ * apps.syncJellyfinEncoding). A failure is said and does not stop the start.
+ */
+async function syncJellyfin(onLine) {
+    return apps.syncJellyfinEncoding(dockerctl.docker, apps.loadAppsConfig(), onLine).catch((err) => {
+        onLine(`Could not update Jellyfin's transcoding settings: ${err.message}`);
+        return { changed: false };
+    });
+}
+
+/**
+ * The first time Jellyfin starts there are no settings to change yet: it writes
+ * them as it comes up. So on that start, wait for them, change them then, and
+ * start it again, a few seconds after it was first set up, instead of leaving
+ * a new install on the CPU and unthrottled until somebody happens to restart
+ * it. `startAgain` is however the caller started it.
+ */
+async function syncJellyfinAfterFirstStart(before, onLine, startAgain) {
+    if (!before?.notWritten) return;
+    onLine('Waiting for Jellyfin to finish its first start, to set up its transcoding...');
+    if (!(await apps.waitForJellyfinSettings(dockerctl.docker))) {
+        onLine('Jellyfin has not written its transcoding settings yet. Restart it here once it has finished starting to set them up.');
+        return;
+    }
+    const after = await syncJellyfin(onLine);
+    if (after.notWritten) return;
+    if (after.changed && after.wasRunning) {
+        onLine('Starting Jellyfin again.');
+        await startAgain();
+    }
+}
+
+/**
  * The address Nextcloud puts in links it makes with no request to copy one
  * from -- e-mails, and anything a background job sends.
  *
@@ -337,11 +370,7 @@ async function applyAppConfig(name, onLine = () => {}) {
     // Turning the GPU on in Jellyfin's own settings, the first time the box is
     // ticked, and throttling on once. Done before `up`, which starts it again
     // if this had to stop it.
-    if (name === 'jellyfin') {
-        await apps.syncJellyfinEncoding(dockerctl.docker, cfg, onLine).catch((err) => {
-            onLine(`Could not update Jellyfin's transcoding settings: ${err.message}`);
-        });
-    }
+    const jellyfinBefore = name === 'jellyfin' ? await syncJellyfin(onLine) : null;
 
     // Only the services that have something to build. An empty list is not a
     // no-op: `compose build` with no names builds every service that is
@@ -357,7 +386,9 @@ async function applyAppConfig(name, onLine = () => {}) {
     }
 
     onLine('Starting containers...');
-    await dockerctl.compose(['up', '-d', ...app.services], { onLine, profile: app.profile, timeoutMs: 20 * 60_000 });
+    const up = () => dockerctl.compose(['up', '-d', ...app.services], { onLine, profile: app.profile, timeoutMs: 20 * 60_000 });
+    await up();
+    if (name === 'jellyfin') await syncJellyfinAfterFirstStart(jellyfinBefore, onLine, up);
 
     await recordBuild(name);
 
@@ -1451,13 +1482,13 @@ route('POST', /^\/api\/apps\/(nextcloud|jellyfin|mealplan|aliases|passwords)\/(s
         return fail(res, 409, `${app.label} cannot start yet.`, { details: apps.appBlockers(name) });
     }
     const job = jobs.start(`${action} ${app.label}`, async (onLine) => {
-        if (name === 'jellyfin' && action !== 'stop') {
-            await apps.syncJellyfinEncoding(dockerctl.docker, apps.loadAppsConfig(), onLine).catch((err) => {
-                onLine(`Could not update Jellyfin's transcoding settings: ${err.message}`);
-            });
-        }
+        const jellyfinBefore = name === 'jellyfin' && action !== 'stop' ? await syncJellyfin(onLine) : null;
         const verb = action === 'start' ? ['up', '-d'] : [action];
         await dockerctl.compose([...verb, ...app.services], { onLine, profile: app.profile, timeoutMs: 10 * 60_000 });
+        if (jellyfinBefore) {
+            await syncJellyfinAfterFirstStart(jellyfinBefore, onLine, () =>
+                dockerctl.compose(['up', '-d', ...app.services], { onLine, profile: app.profile, timeoutMs: 10 * 60_000 }));
+        }
         if (name === 'nextcloud' && action !== 'stop') await reconcileNextcloud(onLine);
     }, { key: `power:${name}:${action}`, app: name });
     sendJson(res, 202, { ok: true, jobId: job.id });
@@ -1597,12 +1628,9 @@ route('POST', /^\/api\/services\/([a-z-]+)\/(start|stop)$/, async (req, res, mat
     if (blockers.length) return fail(res, 409, `${unit.label} cannot start yet.`, { details: blockers });
 
     const job = jobs.start(`${running ? 'Start' : 'Stop'} ${unit.label}`, async (onLine) => {
-        if (running && match[1] === 'jellyfin') {
-            await apps.syncJellyfinEncoding(dockerctl.docker, apps.loadAppsConfig(), onLine).catch((err) => {
-                onLine(`Could not update Jellyfin's transcoding settings: ${err.message}`);
-            });
-        }
+        const jellyfinBefore = running && match[1] === 'jellyfin' ? await syncJellyfin(onLine) : null;
         await lifecycle.setRunning(match[1], running, onLine);
+        if (jellyfinBefore) await syncJellyfinAfterFirstStart(jellyfinBefore, onLine, () => lifecycle.setRunning('jellyfin', true, onLine));
         // Settings that live inside the app rather than in compose have to be
         // reapplied to the container that has just come up.
         if (running && match[1] === 'nextcloud') await reconcileNextcloud(onLine);

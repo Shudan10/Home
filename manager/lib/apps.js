@@ -1574,6 +1574,38 @@ export function clearJellyfinHwaccelMark() {
     fs.rmSync(JELLYFIN_HWACCEL_FILE, { force: true });
 }
 
+/**
+ * Waits for a Jellyfin that has just been started to be up and to have written
+ * its transcoding settings, so a brand-new install can have them changed
+ * straight away rather than on its second start. Up means its own health check
+ * passes, so it is not stopped halfway through setting itself up. True once
+ * the file is there, false if that has not happened in the time given.
+ */
+export async function waitForJellyfinSettings(docker, { timeoutMs = 5 * 60_000, everyMs = 5_000 } = {}) {
+    const until = Date.now() + timeoutMs;
+    while (Date.now() < until) {
+        let health = '';
+        try {
+            ({ stdout: health } = await docker(
+                ['inspect', '-f', '{{if .State.Health}}{{.State.Health.Status}}{{else}}{{.State.Status}}{{end}}', APPS.jellyfin.container],
+                { timeoutMs: 15_000 },
+            ));
+        } catch {
+            health = '';
+        }
+        if (['healthy', 'running'].includes(health.trim())) {
+            try {
+                await docker(['run', '--rm', '-v', `${JELLYFIN_CONFIG_VOLUME}:/config:ro`, 'alpine:3.21', 'test', '-s', '/config/config/encoding.xml'], { timeoutMs: 60_000 });
+                return true;
+            } catch {
+                // Not written yet; look again.
+            }
+        }
+        await new Promise((r) => setTimeout(r, everyMs));
+    }
+    return false;
+}
+
 /** Both of the panel's records, for when Jellyfin itself is removed. */
 export function clearJellyfinMarks() {
     clearJellyfinHwaccelMark();
@@ -1637,9 +1669,9 @@ export async function syncJellyfinEncoding(docker, cfg, onLine = () => {}) {
         ({ stdout: xml } = await docker(['run', '--rm', '-v', `${JELLYFIN_CONFIG_VOLUME}:/config:ro`, 'alpine:3.21', 'cat', file], { timeoutMs: 60_000 }));
     } catch {
         // Jellyfin writes this the first time it starts. Until then there is
-        // nothing to change, and the next apply looks again.
-        if (gpuDue) onLine('Jellyfin has not written its transcoding settings yet. Apply again after it has started once to switch the GPU on in them.');
-        return { changed: false };
+        // nothing to change: the caller waits for it after starting Jellyfin
+        // and calls this again (see waitForJellyfinSettings).
+        return { changed: false, notWritten: true };
     }
 
     const markGpu = () => writeJson(JELLYFIN_HWACCEL_FILE, { setAt: new Date().toISOString(), device: RENDER_NODE });
