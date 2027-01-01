@@ -1554,11 +1554,30 @@ export function migrateTrustedDomains(loadManager, saveManager) {
  * again is a new transition.
  */
 const JELLYFIN_HWACCEL_FILE = path.join(CONF_DIR, 'jellyfin-hwaccel.json');
+/*
+ * Throttling, and deleting the pieces already watched. Jellyfin ships with both
+ * off, and then every stream it converts (even one where only the sound is
+ * converted) runs start to finish as fast as the machine allows: a whole film
+ * read off the media drive at full speed and written out again, tens of
+ * gigabytes for one evening's film, for a player that is only ever a few
+ * minutes in. With both on it stays a few minutes ahead and clears up behind.
+ *
+ * Set once, like the GPU: off is Jellyfin's default, so there is no telling a
+ * choice from a default, and somebody who turns them off again afterwards
+ * under Dashboard, Playback is not overruled. Cleared when Jellyfin is removed.
+ */
+const JELLYFIN_THROTTLE_FILE = path.join(CONF_DIR, 'jellyfin-throttle.json');
 const JELLYFIN_CONFIG_VOLUME = 'quickstart-home-jellyfin-config';
 const RENDER_NODE = '/dev/dri/renderD128';
 
 export function clearJellyfinHwaccelMark() {
     fs.rmSync(JELLYFIN_HWACCEL_FILE, { force: true });
+}
+
+/** Both of the panel's records, for when Jellyfin itself is removed. */
+export function clearJellyfinMarks() {
+    clearJellyfinHwaccelMark();
+    fs.rmSync(JELLYFIN_THROTTLE_FILE, { force: true });
 }
 
 /** The encoding.xml with VAAPI switched on, or null when it should be left as it is. */
@@ -1578,24 +1597,39 @@ export function withVaapi(xml) {
     return out;
 }
 
-/**
- * Applies the above if it is due. Jellyfin rewrites its settings files from
- * memory as it runs, so the edit is made with it stopped; it is stopped here
- * if need be, and left for the caller's `up` to start again.
- */
-export async function syncJellyfinHwaccel(docker, cfg, onLine = () => {}) {
-    if (!cfg.jellyfin.hardwareAcceleration) {
-        clearJellyfinHwaccelMark();
-        return { changed: false };
+/** The encoding.xml with throttling and segment deletion on, or null when both already are. */
+export function withThrottling(xml) {
+    let out = xml;
+    for (const tag of ['EnableThrottling', 'EnableSegmentDeletion']) {
+        const on = `<${tag}>true</${tag}>`;
+        if (out.includes(on)) continue;
+        const set = new RegExp(`<${tag}>[^<]*</${tag}>|<${tag}\\s*/>`);
+        out = set.test(out) ? out.replace(set, on) : out.replace(/<\/EncodingOptions>/, `  ${on}\n</EncodingOptions>`);
     }
-    if (fs.existsSync(JELLYFIN_HWACCEL_FILE)) return { changed: false };
+    return out === xml || !out.includes('<EnableThrottling>true</EnableThrottling>') ? null : out;
+}
 
-    try {
-        await docker(['run', '--rm', '-v', '/:/host:ro', 'alpine:3.21', 'test', '-c', `/host${RENDER_NODE}`], { timeoutMs: 60_000 });
-    } catch {
-        onLine(`There is no ${RENDER_NODE} on this machine, so Jellyfin's transcoding setting is left as it is.`);
-        return { changed: false };
+/**
+ * Applies the above if they are due. Jellyfin rewrites its settings files from
+ * memory as it runs, so the edit is made with it stopped; it is stopped here
+ * if need be, and left for the caller's `up` to start again. Both changes go
+ * in with one stop.
+ */
+export async function syncJellyfinEncoding(docker, cfg, onLine = () => {}) {
+    if (!cfg.jellyfin.hardwareAcceleration) clearJellyfinHwaccelMark();
+    let gpuDue = cfg.jellyfin.hardwareAcceleration && !fs.existsSync(JELLYFIN_HWACCEL_FILE);
+    const throttleDue = !fs.existsSync(JELLYFIN_THROTTLE_FILE);
+    if (!gpuDue && !throttleDue) return { changed: false };
+
+    if (gpuDue) {
+        try {
+            await docker(['run', '--rm', '-v', '/:/host:ro', 'alpine:3.21', 'test', '-c', `/host${RENDER_NODE}`], { timeoutMs: 60_000 });
+        } catch {
+            onLine(`There is no ${RENDER_NODE} on this machine, so Jellyfin's GPU setting is left as it is.`);
+            gpuDue = false;
+        }
     }
+    if (!gpuDue && !throttleDue) return { changed: false };
 
     const file = '/config/config/encoding.xml';
     let xml;
@@ -1604,17 +1638,37 @@ export async function syncJellyfinHwaccel(docker, cfg, onLine = () => {}) {
     } catch {
         // Jellyfin writes this the first time it starts. Until then there is
         // nothing to change, and the next apply looks again.
-        onLine('Jellyfin has not written its transcoding settings yet. Apply again after it has started once to switch the GPU on in them.');
+        if (gpuDue) onLine('Jellyfin has not written its transcoding settings yet. Apply again after it has started once to switch the GPU on in them.');
         return { changed: false };
     }
 
-    const next = withVaapi(xml);
-    const mark = () => writeJson(JELLYFIN_HWACCEL_FILE, { setAt: new Date().toISOString(), device: RENDER_NODE });
-    if (!next) {
-        onLine('Jellyfin already has a hardware transcoding choice of its own, so it is kept.');
-        mark();
-        return { changed: false };
+    const markGpu = () => writeJson(JELLYFIN_HWACCEL_FILE, { setAt: new Date().toISOString(), device: RENDER_NODE });
+    const markThrottle = () => writeJson(JELLYFIN_THROTTLE_FILE, { setAt: new Date().toISOString() });
+    let next = xml;
+    const done = [];
+    const marks = [];
+    if (gpuDue) {
+        const v = withVaapi(next);
+        if (!v) {
+            onLine('Jellyfin already has a hardware transcoding choice of its own, so it is kept.');
+            markGpu();
+        } else {
+            next = v;
+            marks.push(markGpu);
+            done.push(`Jellyfin will transcode on the GPU (VAAPI, ${RENDER_NODE}). This can be changed under Dashboard, Playback in Jellyfin.`);
+        }
     }
+    if (throttleDue) {
+        const t = withThrottling(next);
+        if (!t) {
+            markThrottle();
+        } else {
+            next = t;
+            marks.push(markThrottle);
+            done.push('Jellyfin will keep conversions a few minutes ahead of the player and delete the parts already watched, instead of converting the whole film at full speed. This can be changed under Dashboard, Playback, Transcoding in Jellyfin.');
+        }
+    }
+    if (next === xml) return { changed: false };
 
     const container = APPS.jellyfin.container;
     let wasRunning = false;
@@ -1625,7 +1679,7 @@ export async function syncJellyfinHwaccel(docker, cfg, onLine = () => {}) {
         wasRunning = false;
     }
     if (wasRunning) {
-        onLine('Stopping Jellyfin for a moment to switch its transcoding to the GPU.');
+        onLine('Stopping Jellyfin for a moment to change its transcoding settings.');
         await docker(['stop', container], { timeoutMs: 2 * 60_000 });
     }
 
@@ -1639,7 +1693,7 @@ export async function syncJellyfinHwaccel(docker, cfg, onLine = () => {}) {
         ],
         { timeoutMs: 60_000, env: { QSH_XML: next } },
     );
-    mark();
-    onLine(`Jellyfin will transcode on the GPU (VAAPI, ${RENDER_NODE}). This can be changed under Dashboard, Playback in Jellyfin.`);
+    for (const mark of marks) mark();
+    for (const line of done) onLine(line);
     return { changed: true, wasRunning };
 }

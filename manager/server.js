@@ -335,10 +335,11 @@ async function applyAppConfig(name, onLine = () => {}) {
     }
 
     // Turning the GPU on in Jellyfin's own settings, the first time the box is
-    // ticked. Done before `up`, which starts it again if this had to stop it.
+    // ticked, and throttling on once. Done before `up`, which starts it again
+    // if this had to stop it.
     if (name === 'jellyfin') {
-        await apps.syncJellyfinHwaccel(dockerctl.docker, cfg, onLine).catch((err) => {
-            onLine(`Could not switch Jellyfin's transcoding to the GPU: ${err.message}`);
+        await apps.syncJellyfinEncoding(dockerctl.docker, cfg, onLine).catch((err) => {
+            onLine(`Could not update Jellyfin's transcoding settings: ${err.message}`);
         });
     }
 
@@ -1451,8 +1452,8 @@ route('POST', /^\/api\/apps\/(nextcloud|jellyfin|mealplan|aliases|passwords)\/(s
     }
     const job = jobs.start(`${action} ${app.label}`, async (onLine) => {
         if (name === 'jellyfin' && action !== 'stop') {
-            await apps.syncJellyfinHwaccel(dockerctl.docker, apps.loadAppsConfig(), onLine).catch((err) => {
-                onLine(`Could not switch Jellyfin's transcoding to the GPU: ${err.message}`);
+            await apps.syncJellyfinEncoding(dockerctl.docker, apps.loadAppsConfig(), onLine).catch((err) => {
+                onLine(`Could not update Jellyfin's transcoding settings: ${err.message}`);
             });
         }
         const verb = action === 'start' ? ['up', '-d'] : [action];
@@ -1597,8 +1598,8 @@ route('POST', /^\/api\/services\/([a-z-]+)\/(start|stop)$/, async (req, res, mat
 
     const job = jobs.start(`${running ? 'Start' : 'Stop'} ${unit.label}`, async (onLine) => {
         if (running && match[1] === 'jellyfin') {
-            await apps.syncJellyfinHwaccel(dockerctl.docker, apps.loadAppsConfig(), onLine).catch((err) => {
-                onLine(`Could not switch Jellyfin's transcoding to the GPU: ${err.message}`);
+            await apps.syncJellyfinEncoding(dockerctl.docker, apps.loadAppsConfig(), onLine).catch((err) => {
+                onLine(`Could not update Jellyfin's transcoding settings: ${err.message}`);
             });
         }
         await lifecycle.setRunning(match[1], running, onLine);
@@ -1648,7 +1649,7 @@ route('POST', /^\/api\/services\/([a-z-]+)\/uninstall$/, async (req, res, match)
             nextcloudCron.modeSet = false;
             nextcloudCron.succeeded = false;
         }
-        if (key === 'jellyfin') apps.clearJellyfinHwaccelMark();
+        if (key === 'jellyfin') apps.clearJellyfinMarks();
         return removed;
     }, { app: key });
     sendJson(res, 202, { ok: true, jobId: job.id });
